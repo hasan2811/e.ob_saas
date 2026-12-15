@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>e-Obs SaaS — License Key Generator (Owner)</title>
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+    <div class="max-w-4xl mx-auto px-4 py-8 space-y-6">
+        <!-- Header -->
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="w-11 h-11 rounded-2xl bg-white border border-slate-200 p-1.5 flex items-center justify-center shadow-sm">
+                    <img src="/icons/icon.svg" alt="e.Obs Logo" class="w-full h-full object-contain">
+                </div>
+                <div>
+                    <h1 class="text-xl font-bold text-slate-900">License Key Generator</h1>
+                    <p class="text-xs text-slate-500">Generate lisensi acak sekali pakai untuk dijual di Lynk.id</p>
+                </div>
+            </div>
+            <a href="/admin" class="text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3.5 py-2 rounded-xl transition">
+                Portal Aktivasi (/admin)
+            </a>
+        </div>
+
+        <div id="alertBox" class="hidden px-4 py-3 rounded-2xl text-sm font-medium border"></div>
+
+        <!-- Admin Key Auth -->
+        <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6">
+            <label class="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-2">Owner Admin Key (`ADMIN_SECRET` / `JWT_SECRET`)</label>
+            <div class="flex flex-col sm:flex-row gap-2.5">
+                <input type="password" id="ownerAdminKey" placeholder="Tempel Admin Key Anda..."
+                    class="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                <button type="button" onclick="loadLicenses()"
+                    class="min-h-[44px] px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-95 text-white text-xs font-bold transition cursor-pointer">
+                    <i class="fa-solid fa-rotate mr-1.5"></i> Muat Daftar Lisensi
+                </button>
+            </div>
+        </div>
+
+        <!-- Bulk Generator -->
+        <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-4">
+            <h2 class="text-base font-bold text-slate-900">Generate Batch Lisensi Baru</h2>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">Jumlah Lisensi (1–100)</label>
+                    <input type="number" id="genCount" min="1" max="100" value="10"
+                        class="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-bold">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">Kuota Project / Lisensi</label>
+                    <input type="number" id="genMaxProjects" min="1" max="50" value="1"
+                        class="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-bold">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">Catatan Batch (Opsional)</label>
+                    <input type="text" id="genNote" placeholder="cth: Lynk.id Batch #1"
+                        class="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 text-sm">
+                </div>
+            </div>
+
+            <button type="button" onclick="generateBatch()" id="btnGenerate"
+                class="w-full sm:w-auto min-h-[46px] px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-sm font-bold shadow-sm transition cursor-pointer inline-flex items-center justify-center gap-2">
+                <i class="fa-solid fa-wand-magic-sparkles"></i> <span>Generate License Keys</span>
+            </button>
+
+            <div id="batchOutputBox" class="hidden pt-2 space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-emerald-700">Siap Copy-Paste ke Lynk.id (1 kode per baris):</span>
+                    <div class="flex gap-2">
+                        <button type="button" onclick="copyBatchCodes()" class="px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold hover:bg-emerald-100 cursor-pointer">
+                            <i class="fa-solid fa-copy mr-1"></i> Copy Semua
+                        </button>
+                        <button type="button" onclick="downloadBatchTxt()" class="px-3.5 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold hover:bg-slate-200 cursor-pointer">
+                            <i class="fa-solid fa-download mr-1"></i> Download .TXT
+                        </button>
+                    </div>
+                </div>
+                <textarea id="batchCodesText" readonly rows="6" class="w-full p-3.5 rounded-2xl border border-emerald-200 bg-emerald-50/50 font-mono text-xs font-bold text-slate-800"></textarea>
+            </div>
+        </div>
+
+        <!-- Existing Licenses Table -->
+        <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-4">
+            <div class="flex items-center justify-between">
+                <h2 class="text-base font-bold text-slate-900">Riwayat Lisensi (<span id="licCount">0</span>)</h2>
+                <span class="text-xs text-slate-500">Tersedia vs Terpakai</span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs border-collapse">
+                    <thead>
+                        <tr class="border-b border-slate-200 text-slate-500 uppercase text-[10px]">
+                            <th class="py-2 pr-3">License Key</th>
+                            <th class="py-2 pr-3">Status</th>
+                            <th class="py-2 pr-3">Terpakai</th>
+                            <th class="py-2 pr-3">Project</th>
+                            <th class="py-2">Catatan</th>
+                        </tr>
+                    </thead>
+                    <tbody id="licensesBody" class="divide-y divide-slate-100"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const savedKey = sessionStorage.getItem('eobs_owner_key') || '';
+        if (savedKey) document.getElementById('ownerAdminKey').value = savedKey;
+
+        function getAdminKey() {
+            const k = document.getElementById('ownerAdminKey').value.trim();
+            if (k) sessionStorage.setItem('eobs_owner_key', k);
+            return k;
+        }
+
+        function showAlert(msg, type = 'info') {
+            const el = document.getElementById('alertBox');
+            el.className = 'px-4 py-3 rounded-2xl text-sm font-medium border ' + (
+                type === 'error' ? 'bg-rose-50 text-rose-700 border-rose-200' :
+                type === 'success' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                'bg-sky-50 text-sky-700 border-sky-200'
+            );
+            el.textContent = msg;
+            el.classList.remove('hidden');
+        }
+
+        async function generateBatch() {
+            const key = getAdminKey();
+            if (!key) return showAlert('Masukkan Owner Admin Key terlebih dahulu.', 'error');
+
+            const btn = document.getElementById('btnGenerate');
+            btn.disabled = true;
+            try {
+                const resp = await fetch('/api/admin/invites', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-Admin-Key': key },
+                    body: JSON.stringify({
+                        count: Number(document.getElementById('genCount').value) || 1,
+                        maxProjects: Number(document.getElementById('genMaxProjects').value) || 1,
+                        note: document.getElementById('genNote').value.trim()
+                    })
+                });
+                const res = await resp.json();
+                if (res.status !== 'Success') {
+                    return showAlert(res.message || 'Gagal generate lisensi.', 'error');
+                }
+                document.getElementById('batchCodesText').value = res.codesText || '';
+                document.getElementById('batchOutputBox').classList.remove('hidden');
+                showAlert(`Berhasil generate ${res.count} license key sekali pakai!`, 'success');
+                loadLicenses();
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        async function loadLicenses() {
+            const key = getAdminKey();
+            if (!key) return showAlert('Masukkan Owner Admin Key terlebih dahulu.', 'error');
+            const resp = await fetch('/api/admin/invites', {
+                headers: { 'X-Admin-Key': key }
+            });
+            const res = await resp.json();
+            if (res.status !== 'Success') {
+                return showAlert(res.message || 'Gagal memuat lisensi.', 'error');
+            }
+            const items = res.invites || [];
+            document.getElementById('licCount').textContent = items.length;
+            const tbody = document.getElementById('licensesBody');
+            tbody.innerHTML = items.map((inv) => {
+                const remaining = Math.max(0, (inv.maxProjects || 1) - (inv.used || 0));
+                const badge = inv.active && remaining > 0
+                    ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">Tersedia</span>'
+                    : '<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-bold text-[10px]">Terpakai</span>';
+                return `
+                    <tr>
+                        <td class="py-2.5 pr-3 font-mono font-bold text-slate-900">${inv.code}</td>
+                        <td class="py-2.5 pr-3">${badge}</td>
+                        <td class="py-2.5 pr-3">${inv.used || 0}/${inv.maxProjects || 1}</td>
+                        <td class="py-2.5 pr-3 font-mono text-emerald-700">${inv.lastClientId || '-'}</td>
+                        <td class="py-2.5 text-slate-500">${inv.note || '-'}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function copyBatchCodes() {
+            const text = document.getElementById('batchCodesText').value;
+            navigator.clipboard.writeText(text).then(() => showAlert('Semua license key berhasil disalin!', 'success'));
+        }
+
+        function downloadBatchTxt() {
+            const text = document.getElementById('batchCodesText').value;
+            const blob = new Blob([text], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `eobs-licenses-${new Date().toISOString().slice(0, 10)}.txt`;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+    </script>
+</body>
+</html>

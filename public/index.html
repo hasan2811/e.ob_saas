@@ -590,7 +590,7 @@
             </button>
 
             <!-- Tombol Konsultasi / Feedback & Support (WhatsApp) di Kanan Atas -->
-            <a id="supportWhatsappBtn" href="https://wa.me/6281266341595?text=Halo%20Tim%20HSSE%20Tech%2C%20saya%20ingin%20konsultasi%20%2F%20memberikan%20feedback%20terkait%20aplikasi%20e.Obs."
+            <a id="supportWhatsappBtn" href="https://wa.me/6281366303014?text=Halo%20Tim%20HSSE%20Tech%2C%20saya%20ingin%20konsultasi%20%2F%20memberikan%20feedback%20terkait%20aplikasi%20e.Obs."
                 target="_blank" rel="noopener noreferrer"
                 title="Konsultasi, Feedback & Support via WhatsApp"
                 class="absolute top-4 right-4 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-white border border-emerald-200/90 shadow-xs hover:bg-emerald-50 active:scale-95 transition-all text-slate-700 z-10">
@@ -631,6 +631,15 @@
 
             <input type="text" id="botTrapField" tabindex="-1" autocomplete="off" class="hidden" aria-hidden="true">
 
+            <div id="clientIdWrapper" class="hidden w-full relative max-w-sm mb-3">
+                <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-gray-400">
+                    <i class="fa-solid fa-building text-sm"></i>
+                </div>
+                <input type="text" id="clientIdInput" onkeydown="if(event.key === 'Enter') document.getElementById('accessCodeInput').focus()"
+                    class="w-full pl-11 pr-4 py-3 rounded-2xl bg-white border border-gray-200 text-gray-800 shadow-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 text-center font-semibold tracking-wide text-sm"
+                    placeholder="Workspace ID (cth: demo)">
+            </div>
+
             <div class="w-full relative max-w-sm">
                 <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-gray-400">
                     <i class="fa-solid fa-lock text-lg"></i>
@@ -645,6 +654,9 @@
                 <i class="fa-solid fa-shield-halved text-sm opacity-90"></i>
                 <span>Secure Access</span>
             </button>
+            <div id="workspaceQuickLinks" class="mt-3 hidden items-center justify-center text-[11px] text-slate-500 font-medium">
+                <button type="button" onclick="toggleWorkspaceInput()" class="hover:text-emerald-700 underline cursor-pointer">Ganti Workspace ID</button>
+            </div>
             <div id="loginLoader" class="hidden mt-5 w-full max-w-sm">
                 <div class="bg-white/90 backdrop-blur-md border border-emerald-200/80 rounded-2xl px-4 py-3.5 shadow-sm flex items-center gap-3.5">
                     <div class="relative w-10 h-10 shrink-0 flex items-center justify-center">
@@ -1550,7 +1562,7 @@
                 'WAH-Scaffolding/Temporary Work', 'Working at Height', 'Others'
             ],
             severities: ['Minor', 'Major', 'Serious', 'Positive Observation'],
-            supportWhatsapp: '6281266341595',
+            supportWhatsapp: '6281366303014',
             projectStartDate: '2026-05-04'
         };
 
@@ -1599,10 +1611,96 @@
         let pendingLocalMutations = {};
         let pendingLocalDeletions = {};
 
+        function toggleWorkspaceInput() {
+            const wrapper = document.getElementById('clientIdWrapper');
+            const input = document.getElementById('clientIdInput');
+            if (!wrapper) return;
+            wrapper.classList.toggle('hidden');
+            if (!wrapper.classList.contains('hidden') && input) {
+                input.focus();
+            }
+        }
+
+        function clearProjectClientState(resetLoginGuard = false) {
+            try {
+                localStorage.removeItem('hse_jwt_token');
+                localStorage.removeItem('hse_user');
+                localStorage.removeItem('hse_userList');
+                localStorage.removeItem('hse_feed_cache');
+                localStorage.removeItem('hse_master_settings');
+                if (resetLoginGuard) localStorage.removeItem('hse_login_guard');
+            } catch (e) { }
+            try {
+                if (typeof obsDB !== 'undefined' && obsDB.clearAll) obsDB.clearAll();
+            } catch (e) { }
+            activeUser = null;
+            allFeedData = [];
+            filteredFeedData = [];
+            lastDataSignature = '';
+            feedEtag = '';
+            feedNextCursor = '';
+            feedHasMore = false;
+            renderedLimit = typeof RENDER_BATCH_SIZE !== 'undefined' ? RENDER_BATCH_SIZE : 25;
+            pendingLocalMutations = {};
+            pendingLocalDeletions = {};
+            const feedListEl = document.getElementById('feedList');
+            if (feedListEl) feedListEl.innerHTML = '';
+        }
+
+        function resolveInitialClientId() {
+            try {
+                const prevClient = (localStorage.getItem('hse_client_id') || '').trim().toLowerCase();
+                let explicitClient = '';
+                if (window.__EOBS_CLIENT_ID__) {
+                    explicitClient = String(window.__EOBS_CLIENT_ID__).trim().toLowerCase();
+                } else {
+                    const params = new URLSearchParams(window.location.search || '');
+                    explicitClient = (params.get('client') || params.get('client_id') || '').trim().toLowerCase();
+                }
+
+                if (explicitClient) {
+                    if (prevClient && prevClient !== explicitClient) {
+                        clearProjectClientState(true);
+                    }
+                    localStorage.setItem('hse_client_id', explicitClient);
+                    return explicitClient;
+                }
+                return prevClient;
+            } catch (e) { }
+            return '';
+        }
+
         function fetchWithTimeout(url, options = {}, timeoutMs = 25000) {
             const controller = new AbortController();
             const timer = setTimeout(() => controller.abort(), timeoutMs);
-            return fetch(url, { ...options, signal: controller.signal })
+            const nextOptions = { ...options, signal: controller.signal };
+
+            if (typeof url === 'string' && url.startsWith('/api/')) {
+                const token = localStorage.getItem('hse_jwt_token') || '';
+                const clientId = localStorage.getItem('hse_client_id') || '';
+                const headers = new Headers(options.headers || {});
+                if (token && !headers.has('Authorization')) {
+                    headers.set('Authorization', `Bearer ${token}`);
+                }
+                if (clientId && !headers.has('X-Client-Id')) {
+                    headers.set('X-Client-Id', clientId);
+                }
+                nextOptions.headers = headers;
+            }
+
+            return fetch(url, nextOptions)
+                .then((resp) => {
+                    if (resp.status === 401 && typeof url === 'string' && url.startsWith('/api/gateway')) {
+                        try { localStorage.removeItem('hse_jwt_token'); } catch (e) { }
+                        if (typeof activeUser !== 'undefined' && activeUser) {
+                            setTimeout(() => {
+                                showToast('Sesi berakhir. Silakan login kembali.', 'error');
+                                logout();
+                            }, 50);
+                        }
+                    }
+                    return resp;
+                })
                 .finally(() => clearTimeout(timer));
         }
 
@@ -2247,6 +2345,18 @@
             window.__appBootstrapped = true;
 
             if (window.lucide) lucide.createIcons();
+            const initialClient = resolveInitialClientId();
+            const clientIdEl = document.getElementById('clientIdInput');
+            const clientWrapper = document.getElementById('clientIdWrapper');
+            const quickLinksEl = document.getElementById('workspaceQuickLinks');
+            if (clientIdEl && initialClient) {
+                clientIdEl.value = initialClient;
+                if (clientWrapper && !window.__EOBS_CLIENT_ID__) clientWrapper.classList.remove('hidden');
+            }
+            if (quickLinksEl && !window.__EOBS_CLIENT_ID__) {
+                quickLinksEl.classList.remove('hidden');
+                quickLinksEl.classList.add('flex');
+            }
             enforceLoginLockoutUI();
 
             const savedSettings = localStorage.getItem('hse_master_settings');
@@ -2331,11 +2441,23 @@
             }
 
             const deviceId = getOrCreateDeviceFingerprint();
+            const clientIdEl = document.getElementById('clientIdInput');
+            const prevClient = (localStorage.getItem('hse_client_id') || '').trim().toLowerCase();
+            const clientId = ((clientIdEl ? clientIdEl.value : '') || resolveInitialClientId()).trim().toLowerCase();
+            if (clientId && prevClient !== clientId) {
+                clearProjectClientState(true);
+            }
+            if (clientId) {
+                try { localStorage.setItem('hse_client_id', clientId); } catch (e) { }
+            }
+
+            const loginPayload = { action: 'login', code: code, deviceId: deviceId };
+            if (clientId) loginPayload.client_id = clientId;
 
             fetchWithTimeout(SCRIPT_URL, {
                 method: 'POST',
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify({ action: 'login', code: code, deviceId: deviceId })
+                body: JSON.stringify(loginPayload)
             }, 20000)
                 .then(res => res.json())
                 .then(res => {
@@ -2344,6 +2466,12 @@
                         setLocalLoginGuard(0, 0);
                         if (lockoutCountdownInterval) clearInterval(lockoutCountdownInterval);
 
+                        if (res.token) {
+                            try { localStorage.setItem('hse_jwt_token', res.token); } catch (e) { }
+                        }
+                        if (res.client_id) {
+                            try { localStorage.setItem('hse_client_id', res.client_id); } catch (e) { }
+                        }
                         activeUser = res.user;
                         localStorage.setItem('hse_user', JSON.stringify(activeUser));
                         if (res.userList) {
@@ -2352,6 +2480,14 @@
                         if (res.settings) {
                             populateMasterDropdowns(res.settings, true);
                         }
+                        allFeedData = [];
+                        filteredFeedData = [];
+                        lastDataSignature = '';
+                        feedEtag = '';
+                        try {
+                            localStorage.removeItem('hse_feed_cache');
+                            if (typeof obsDB !== 'undefined' && obsDB.clearAll) obsDB.clearAll();
+                        } catch (e) { }
                         showApp();
                     } else {
                         document.getElementById('loginBtn').classList.remove('hidden');
@@ -2440,20 +2576,7 @@
                 return showToast("Please wait until background sync finishes", "error");
             }
             if (syncInterval) clearInterval(syncInterval);
-            localStorage.removeItem('hse_user');
-            localStorage.removeItem('hse_userList');
-            localStorage.removeItem('hse_feed_cache');
-            obsDB.clearAll();
-            activeUser = null;
-            allFeedData = [];
-            filteredFeedData = [];
-            lastDataSignature = "";
-            feedEtag = '';
-            feedNextCursor = '';
-            feedHasMore = false;
-            renderedLimit = RENDER_BATCH_SIZE;
-            pendingLocalMutations = {};
-            pendingLocalDeletions = {};
+            clearProjectClientState(false);
 
             document.getElementById('mainApp').classList.add('hidden');
             document.getElementById('loginScreen').classList.remove('hidden', 'opacity-0');
@@ -3444,7 +3567,7 @@
 
         function parseDriveImg(url) {
             if (!url) return '';
-            if (url.startsWith('data:image')) return url;
+            if (url.startsWith('data:image') || url.startsWith('/api/img')) return url;
             if (url.includes('thumbnail?id=')) return url;
             const match = url.match(/[?&]id=([a-zA-Z0-9_-]+)/) || url.match(/\/d\/([a-zA-Z0-9_-]+)/);
             return match ? `https://drive.google.com/thumbnail?id=${match[1]}&sz=w800` : url;
@@ -3605,6 +3728,9 @@
                         if (isUserInitiated) {
                             showToast("Data sudah versi terbaru");
                         }
+                        if (!isSilent && allFeedData.length === 0) {
+                            applyFilterAndRender(currentFilter, isSilent);
+                        }
                         return;
                     }
 
@@ -3641,7 +3767,7 @@
 
                     const newSignature = mergedData.map(d => `${d.Observation_ID}_${d.Status}_${d.Location}_${d.Assigned_To}_${d.Finding_Severity}_${d.Due_Date}_${d.General_Contractor}_${d.Type_of_Finding}_${d.Type_of_Hazard}_${(d.Finding_Description || '').length}_${(d.Corrective_Action || '').length}_${d.Close_Out_Evidence_URL}_${d.Rating}`).join('|');
 
-                    if (newSignature !== lastDataSignature || forceFresh || isUserInitiated) {
+                    if (newSignature !== lastDataSignature || forceFresh || isUserInitiated || (mergedData.length === 0 && !isSilent)) {
                         lastDataSignature = newSignature;
                         allFeedData = mergedData;
                         saveFeedToCache(allFeedData);

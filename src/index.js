@@ -1,7 +1,35 @@
 /**
- * Cloudflare Worker: Static Assets (./public) + API Gateway (/api/gateway & /api/data)
- * Handles GAS Read/Write Load Balancing, Edge Cache & Groq AI HSE Assist.
+ * Cloudflare Worker: Static Assets (./public) + API Gateway (/api/login, /api/gateway & /api/data)
+ * Handles Multi-Tenant Google REST API, Edge Cache, Legacy GAS Fallback & Groq AI HSE Assist.
  */
+
+import { jsonResponse, handleOptions } from './lib/http.js';
+import { getTenant } from './lib/tenant.js';
+import { ensureSpreadsheetStructure } from './lib/setupDatabase.js';
+import { handleLoginRequest } from './routes/login.js';
+import { handleGatewayGet } from './routes/gateway.js';
+import { handleGatewayPost } from './routes/gatewayWrite.js';
+import { handleImageProxy } from './routes/img.js';
+import {
+    handleProvisionTenant,
+    handleCreateInvite,
+    handleListInvites,
+    handleCheckInvite
+} from './routes/provision.js';
+import {
+    handleTenantAdminOverview,
+    handleTenantAdminSaveUsers,
+    handleTenantAdminSaveSettings
+} from './routes/tenantAdmin.js';
+import { handleTrackerRequest } from './routes/tracker.js';
+import {
+    handleAuditVerify,
+    handleAuditVerifyPhoto,
+    handleAuditCheckpoints,
+    runDailyAuditCheckpoints
+} from './routes/audit.js';
+import { handleTenantManifest, handleTenantAppHtml } from './routes/tenantPwa.js';
+export { TenantAuditSequencer } from './do/auditSequencer.js';
 
 const DEFAULT_TIMEOUT_MS = 20000;
 let roundRobinCursor = Math.floor(Math.random() * 100);
@@ -57,18 +85,6 @@ function isGasQuotaError(text) {
         t.includes('Service using too much computer time');
 }
 
-function jsonResponse(bodyObj, status = 200, extraHeaders = {}) {
-    return new Response(typeof bodyObj === 'string' ? bodyObj : JSON.stringify(bodyObj), {
-        status,
-        headers: {
-            'Content-Type': 'application/json; charset=utf-8',
-            'Access-Control-Allow-Origin': '*',
-            'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-            'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-            ...extraHeaders
-        }
-    });
-}
 
 async function handleGroqAiAssist(payload, env) {
     const apiKey = String(env.GROQ_API_KEY || '').trim();
@@ -159,32 +175,38 @@ async function handleGroqAiAssist(payload, env) {
 
 async function handleApiGateway(request, env, ctx) {
     if (request.method === 'OPTIONS') {
-        return new Response(null, {
-            status: 204,
-            headers: {
-                'Access-Control-Allow-Origin': '*',
-                'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-                'Access-Control-Allow-Headers': 'Content-Type, Authorization'
-            }
-        });
+        return handleOptions();
     }
 
-    const { writeNode, readNodes } = getGasConfig(env);
-    if (!writeNode && readNodes.length === 0) {
-        return jsonResponse({
-            status: 'Error',
-            message: 'Gateway misconfigured: set GAS_PRIMARY_URL (and optional GAS_NODES) in Cloudflare Worker environment variables.'
-        }, 500);
-    }
+    const reqUrl = new URL(request.url);
+    const headerClientId = request.headers.get('X-Client-Id') || reqUrl.searchParams.get('client_id') || '';
 
     if (request.method === 'POST') {
         const rawBody = await request.text();
+        let parsedBody = null;
         try {
-            const parsedBody = JSON.parse(rawBody || '{}');
-            if (parsedBody && parsedBody.action === 'aiAssist') {
-                return await handleGroqAiAssist(parsedBody.data || parsedBody, env);
-            }
-        } catch (e) {}
+            parsedBody = JSON.parse(rawBody || '{}');
+        } catch (e) { }
+
+        if (parsedBody && parsedBody.action === 'aiAssist') {
+            return await handleGroqAiAssist(parsedBody.data || parsedBody, env);
+        }
+
+        if (parsedBody && parsedBody.action === 'login' && (parsedBody.client_id || headerClientId)) {
+            return await handleLoginRequest(parsedBody, env, headerClientId);
+        }
+
+        if (/^Bearer\s+/i.test(request.headers.get('Authorization') || '')) {
+            return await handleGatewayPost(request, parsedBody || {}, env);
+        }
+
+        const { writeNode } = getGasConfig(env);
+        if (!writeNode) {
+            return jsonResponse({
+                status: 'Error',
+                message: 'Gateway misconfigured: set GAS_PRIMARY_URL or gunakan client_id untuk mode REST API.'
+            }, 500);
+        }
 
         try {
             const resp = await fetchWithTimeout(
@@ -204,6 +226,18 @@ async function handleApiGateway(request, env, ctx) {
         } catch (err) {
             return jsonResponse({ status: 'Error', message: 'Primary GAS timeout: ' + (err.message || err) }, 504, { 'Cache-Control': 'no-store' });
         }
+    }
+
+    if (request.method === 'GET' && /^Bearer\s+/i.test(request.headers.get('Authorization') || '')) {
+        return handleGatewayGet(request, env, ctx);
+    }
+
+    const { writeNode, readNodes } = getGasConfig(env);
+    if (!writeNode && readNodes.length === 0) {
+        return jsonResponse({
+            status: 'Error',
+            message: 'Gateway misconfigured: set GAS_PRIMARY_URL (and optional GAS_NODES) in Cloudflare Worker environment variables.'
+        }, 500);
     }
 
     if (request.method === 'GET') {
@@ -265,7 +299,132 @@ async function handleApiGateway(request, env, ctx) {
 export default {
     async fetch(request, env, ctx) {
         const url = new URL(request.url);
+        if (url.pathname === '/api/login') {
+            if (request.method === 'OPTIONS') return handleOptions();
+            if (request.method !== 'POST') {
+                return jsonResponse({ status: 'Error', message: 'Method not allowed' }, 405);
+            }
+            let body = {};
+            try {
+                body = JSON.parse((await request.text()) || '{}');
+            } catch {
+                return jsonResponse({ status: 'Error', message: 'JSON body tidak valid.' }, 400);
+            }
+            const headerClientId = request.headers.get('X-Client-Id') || url.searchParams.get('client_id') || '';
+            return handleLoginRequest(body, env, headerClientId);
+        }
+        if (url.pathname === '/api/setup-db') {
+            if (request.method === 'OPTIONS') return handleOptions();
+            if (request.method !== 'POST') {
+                return jsonResponse({ status: 'Error', message: 'Method not allowed' }, 405);
+            }
+            const adminKey = String(env.ADMIN_SECRET || env.JWT_SECRET || '').trim();
+            const providedKey = String(request.headers.get('X-Admin-Key') || '').trim();
+            if (!adminKey || providedKey !== adminKey) {
+                return jsonResponse({ status: 'Error', message: 'Unauthorized' }, 401);
+            }
+            let body = {};
+            try {
+                body = JSON.parse((await request.text()) || '{}');
+            } catch {
+                return jsonResponse({ status: 'Error', message: 'JSON body tidak valid.' }, 400);
+            }
+            let targetSpreadsheetId = String(body.spreadsheetId || '').trim();
+            if (!targetSpreadsheetId && body.client_id) {
+                const { tenant, error, status } = await getTenant(env, body.client_id);
+                if (error) return jsonResponse({ status: 'Error', message: error }, status);
+                targetSpreadsheetId = tenant.spreadsheetId;
+            }
+            if (!targetSpreadsheetId) {
+                return jsonResponse({ status: 'Error', message: 'spreadsheetId atau client_id wajib diisi.' }, 400);
+            }
+            try {
+                const result = await ensureSpreadsheetStructure(env, targetSpreadsheetId);
+                return jsonResponse({ status: 'Success', result }, 200, { 'Cache-Control': 'no-store' });
+            } catch (err) {
+                return jsonResponse({ status: 'Error', message: 'Gagal setup database: ' + (err.message || err) }, 502, { 'Cache-Control': 'no-store' });
+            }
+        }
+        if (url.pathname === '/api/admin/invites') {
+            if (request.method === 'OPTIONS') return handleOptions();
+            if (request.method === 'GET') return handleListInvites(request, env);
+            if (request.method === 'POST') return handleCreateInvite(request, env);
+            return jsonResponse({ status: 'Error', message: 'Method not allowed' }, 405);
+        }
+        if (url.pathname === '/api/invites/check') {
+            if (request.method === 'OPTIONS') return handleOptions();
+            if (request.method !== 'GET') {
+                return jsonResponse({ status: 'Error', message: 'Method not allowed' }, 405);
+            }
+            return handleCheckInvite(request, env);
+        }
+        if (url.pathname === '/api/tenant-admin/overview') {
+            if (request.method === 'OPTIONS') return handleOptions();
+            if (request.method !== 'GET') {
+                return jsonResponse({ status: 'Error', message: 'Method not allowed' }, 405);
+            }
+            return handleTenantAdminOverview(request, env);
+        }
+        if (url.pathname === '/api/tenant-admin/users') {
+            if (request.method === 'OPTIONS') return handleOptions();
+            if (request.method !== 'POST') {
+                return jsonResponse({ status: 'Error', message: 'Method not allowed' }, 405);
+            }
+            return handleTenantAdminSaveUsers(request, env);
+        }
+        if (url.pathname === '/api/tenant-admin/settings') {
+            if (request.method === 'OPTIONS') return handleOptions();
+            if (request.method !== 'POST') {
+                return jsonResponse({ status: 'Error', message: 'Method not allowed' }, 405);
+            }
+            return handleTenantAdminSaveSettings(request, env);
+        }
+        if (url.pathname === '/api/audit/verify') {
+            if (request.method === 'OPTIONS') return handleOptions();
+            if (request.method !== 'GET') {
+                return jsonResponse({ status: 'Error', message: 'Method not allowed' }, 405);
+            }
+            return handleAuditVerify(request, env);
+        }
+        if (url.pathname === '/api/audit/verify-photo') {
+            if (request.method === 'OPTIONS') return handleOptions();
+            if (request.method !== 'GET') {
+                return jsonResponse({ status: 'Error', message: 'Method not allowed' }, 405);
+            }
+            return handleAuditVerifyPhoto(request, env);
+        }
+        if (url.pathname === '/api/audit/checkpoints') {
+            if (request.method === 'OPTIONS') return handleOptions();
+            if (request.method !== 'GET') {
+                return jsonResponse({ status: 'Error', message: 'Method not allowed' }, 405);
+            }
+            return handleAuditCheckpoints(request, env);
+        }
+        if (url.pathname === '/api/provision') {
+            if (request.method === 'OPTIONS') return handleOptions();
+            if (request.method !== 'POST') {
+                return jsonResponse({ status: 'Error', message: 'Method not allowed' }, 405);
+            }
+            return handleProvisionTenant(request, env);
+        }
+        if (url.pathname === '/api/img') {
+            if (request.method === 'OPTIONS') return handleOptions();
+            if (request.method !== 'GET') {
+                return jsonResponse({ status: 'Error', message: 'Method not allowed' }, 405);
+            }
+            return handleImageProxy(request, env, ctx);
+        }
         if (url.pathname === '/api/tracker') {
+            if (request.method === 'OPTIONS') return handleOptions();
+            const hasTenantContext = Boolean(
+                url.searchParams.get('client') ||
+                url.searchParams.get('client_id') ||
+                request.headers.get('X-Client-Id') ||
+                /^Bearer\s+/i.test(request.headers.get('Authorization') || '')
+            );
+            if (hasTenantContext) {
+                return handleTrackerRequest(request, env, ctx);
+            }
             const trackerUrl = String(env.TRACKER_GAS_URL || env.GAS_PRIMARY_URL || '').trim();
             if (!trackerUrl) {
                 return jsonResponse({ status: 'Error', message: 'TRACKER_GAS_URL belum dikonfigurasi.' }, 500);
@@ -275,6 +434,35 @@ export default {
         if (url.pathname === '/api/gateway' || url.pathname === '/api/data') {
             return handleApiGateway(request, env, ctx);
         }
+
+        if (request.method === 'GET') {
+            const manifestMatch = url.pathname.match(/^\/([a-z0-9_-]+)\/manifest\.webmanifest$/i);
+            if (manifestMatch) {
+                const { tenant } = await getTenant(env, manifestMatch[1]);
+                if (tenant) return handleTenantManifest(tenant);
+            }
+
+            const trackerPathMatch = url.pathname.match(/^\/([a-z0-9_-]+)\/tracker$/i);
+            if (trackerPathMatch) {
+                const { tenant } = await getTenant(env, trackerPathMatch[1]);
+                if (tenant) {
+                    return Response.redirect(`${url.origin}/tracker?client=${encodeURIComponent(tenant.client_id)}`, 302);
+                }
+            }
+
+            const slugMatch = url.pathname.match(/^\/([a-z0-9_-]+)\/?$/i);
+            const reserved = new Set(['admin', 'tracker', 'api', 'icons', 'index', 'sw', 'manifest']);
+            if (slugMatch && !reserved.has(slugMatch[1].toLowerCase())) {
+                const { tenant } = await getTenant(env, slugMatch[1]);
+                if (tenant) {
+                    return handleTenantAppHtml(request, env, tenant);
+                }
+            }
+        }
+
         return env.ASSETS.fetch(request);
+    },
+    async scheduled(event, env, ctx) {
+        ctx.waitUntil(runDailyAuditCheckpoints(env));
     }
 };

@@ -877,8 +877,15 @@
     // ========================================================================
     // 1. KONFIGURASI LIVE ENDPOINT, WARNA BAKU & ADAPTIVE POLLING (#1)
     // ========================================================================
+    const TRACKER_CLIENT_ID = (() => {
+      try {
+        const q = new URLSearchParams(window.location.search || '');
+        const c = (q.get('client') || q.get('client_id') || localStorage.getItem('hse_client_id') || '').trim().toLowerCase();
+        return c;
+      } catch (e) { return ''; }
+    })();
     const SCRIPT_URL = '/api/tracker';
-    const CACHE_KEY = 'eobs_live_dashboard_cache_v6';
+    const CACHE_KEY = TRACKER_CLIENT_ID ? `eobs_live_dashboard_cache_v6_${TRACKER_CLIENT_ID}` : 'eobs_live_dashboard_cache_v6';
     const ACTIVE_POLL_INTERVAL_MS = 15000;  // 15 detik saat aktif (#1)
     const IDLE_TIMEOUT_MS = 180000;         // Jeda otomatis jika idle 3 menit (#1)
 
@@ -1321,8 +1328,14 @@
 
       try {
         const nocacheParam = isManual ? '&nocache=1' : '';
-        const url = `${SCRIPT_URL}?action=list${nocacheParam}&_t=${Date.now()}`;
-        const res = await fetch(url, { method: 'GET', redirect: 'follow' });
+        const clientParam = TRACKER_CLIENT_ID ? `&client=${encodeURIComponent(TRACKER_CLIENT_ID)}` : '';
+        const url = `${SCRIPT_URL}?action=list${clientParam}${nocacheParam}&_t=${Date.now()}`;
+        const headers = {};
+        try {
+          const tok = localStorage.getItem('hse_jwt_token');
+          if (tok) headers['Authorization'] = `Bearer ${tok}`;
+        } catch (e) {}
+        const res = await fetch(url, { method: 'GET', headers, redirect: 'follow' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
         const json = await res.json();
@@ -1989,6 +2002,17 @@
       const keys = Object.keys(buckets).sort();
       const unsafes = keys.map(k => buckets[k].unsafe);
       const positives = keys.map(k => buckets[k].positive);
+      const isDense = keys.length > 14;
+      const pointR = isDense ? 0 : 3;
+
+      function formatShortTrendLabel(rawKey) {
+        if (trendMode === 'week') return rawKey;
+        const m = String(rawKey).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (!m) return rawKey;
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+        const mon = months[Number(m[2]) - 1] || m[2];
+        return `${Number(m[3])} ${mon}`;
+      }
 
       if (trendChartInstance) trendChartInstance.destroy();
       trendChartInstance = new Chart(ctx, {
@@ -2003,9 +2027,11 @@
               backgroundColor: 'rgba(239, 68, 68, 0.10)',
               fill: true,
               tension: 0.35,
-              pointRadius: 3.5,
+              pointRadius: pointR,
+              pointHoverRadius: 5,
+              pointHitRadius: 14,
               pointBackgroundColor: '#ef4444',
-              borderWidth: 2.5
+              borderWidth: 2.2
             },
             {
               label: 'Positive Obs',
@@ -2014,9 +2040,11 @@
               backgroundColor: 'rgba(16, 185, 129, 0.14)',
               fill: true,
               tension: 0.35,
-              pointRadius: 3.5,
+              pointRadius: pointR,
+              pointHoverRadius: 5,
+              pointHitRadius: 14,
               pointBackgroundColor: STANDARD_COLORS.finding.positive,
-              borderWidth: 2.5
+              borderWidth: 2.2
             }
           ]
         },
@@ -2024,21 +2052,39 @@
           responsive: true,
           maintainAspectRatio: false,
           animation: { duration: 250 },
+          interaction: { mode: 'index', intersect: false },
           plugins: {
             legend: {
               position: 'top',
               align: 'end',
               labels: { boxWidth: 10, usePointStyle: true, pointStyle: 'circle', font: { size: 10, family: 'Inter' } }
+            },
+            tooltip: {
+              backgroundColor: 'rgba(15, 23, 42, 0.92)',
+              padding: 10,
+              cornerRadius: 10,
+              titleFont: { size: 11, weight: 'bold', family: 'Inter' },
+              bodyFont: { size: 11, family: 'Inter' }
             }
           },
           scales: {
             x: {
               grid: { display: false },
-              ticks: { font: { size: 10 }, maxRotation: 35, autoSkip: true, maxTicksLimit: 8 }
+              ticks: {
+                font: { size: 10 },
+                color: '#64748b',
+                maxRotation: 0,
+                minRotation: 0,
+                autoSkip: true,
+                maxTicksLimit: 6,
+                callback: function(value) {
+                  return formatShortTrendLabel(this.getLabelForValue(value));
+                }
+              }
             },
             y: {
               beginAtZero: true,
-              ticks: { precision: 0, font: { size: 10 } },
+              ticks: { precision: 0, font: { size: 10 }, color: '#64748b' },
               grid: { color: '#f1f5f9' }
             }
           }

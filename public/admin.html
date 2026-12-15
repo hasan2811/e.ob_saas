@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>e-Obs SaaS — Project Portal & Admin</title>
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+        @keyframes popIn {
+            0% { opacity: 0; transform: scale(0.9) translateY(4px); }
+            100% { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        @keyframes fadeOutShrink {
+            0% { opacity: 1; transform: scale(1); }
+            100% { opacity: 0; transform: scale(0.85); }
+        }
+        .chip-enter { animation: popIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+        .chip-exit { animation: fadeOutShrink 0.18s ease forwards; pointer-events: none; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+    <div class="max-w-3xl mx-auto px-4 py-8">
+        <!-- Header -->
+        <div class="flex items-center justify-between gap-4 mb-6">
+            <div class="flex items-center gap-3">
+                <div class="w-11 h-11 rounded-2xl bg-white border border-slate-200 p-1.5 flex items-center justify-center shadow-sm">
+                    <img src="/icons/icon.svg" alt="e.Obs Logo" class="w-full h-full object-contain">
+                </div>
+                <div>
+                    <h1 class="text-xl font-bold text-slate-900">e-Obs SaaS Portal</h1>
+                    <p class="text-xs text-slate-500">Buat Project Baru & Kelola Tim / Master Data</p>
+                </div>
+            </div>
+            <a href="/" class="text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3.5 py-2 rounded-xl transition">
+                <i class="fa-solid fa-arrow-left mr-1"></i> Aplikasi Lapangan
+            </a>
+        </div>
+
+        <!-- Tabs -->
+        <div class="grid grid-cols-2 gap-2 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm mb-6">
+            <button id="tabBtnCreate" onclick="switchTab('create')" class="py-2.5 px-4 rounded-xl text-sm font-bold bg-emerald-600 text-white transition">
+                <i class="fa-solid fa-plus-circle mr-1.5"></i> Buat Project Baru
+            </button>
+            <button id="tabBtnManage" onclick="switchTab('manage')" class="py-2.5 px-4 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-50 transition">
+                <i class="fa-solid fa-sliders mr-1.5"></i> Kelola Project
+            </button>
+        </div>
+
+        <!-- Alert Banner -->
+        <div id="alertBox" class="hidden mb-5 px-4 py-3 rounded-2xl text-sm font-medium border"></div>
+
+        <!-- TAB 1: CREATE PROJECT -->
+        <div id="panelCreate" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6">
+            <h2 class="text-base font-bold text-slate-900 mb-1">Inisialisasi Workspace Project</h2>
+            <p class="text-xs text-slate-500 mb-5">Sistem akan otomatis membuat folder Drive, Spreadsheet database terpisah, dan link akses khusus tim Anda.</p>
+
+            <form id="createProjectForm" onsubmit="submitCreateProject(event)" class="space-y-4">
+                <div class="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-emerald-50 via-teal-50/60 to-white border-2 border-emerald-300/80 shadow-xs">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                        <label class="inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-900 uppercase tracking-wider">
+                            <i class="fa-solid fa-key text-emerald-600"></i>
+                            <span>License Key Aktivasi (Sekali Pakai)</span>
+                            <span class="text-rose-500">*</span>
+                        </label>
+                        <span id="licenseStatusBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-white/90 text-slate-500 border border-slate-200">
+                            Wajib diisi
+                        </span>
+                    </div>
+                    <div class="flex gap-2">
+                        <input type="text" id="provInviteCode" required oninput="onLicenseInput(this)" onblur="verifyLicenseLive()"
+                            placeholder="EOBS-XXXX-XXXX-XXXX"
+                            class="flex-1 min-h-[48px] px-4 py-3 rounded-xl border border-emerald-200 bg-white text-sm sm:text-base font-mono font-bold tracking-widest uppercase text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        <button type="button" onclick="verifyLicenseLive()"
+                            class="min-h-[48px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 active:scale-95 text-white text-xs font-bold transition cursor-pointer shrink-0">
+                            Cek
+                        </button>
+                    </div>
+                    <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-800/80">
+                        <span>Masukkan kode lisensi yang Anda terima setelah pembelian.</span>
+                        <a href="https://hsse.tech" target="_blank" class="font-bold text-emerald-700 hover:underline">
+                            Belum punya lisensi? Beli di HSSE.Tech &rarr;
+                        </a>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1.5">Nama Project / Perusahaan <span class="text-rose-500">*</span></label>
+                        <input type="text" id="provProjectName" required placeholder="Contoh: Proyek Tol Cipali"
+                            class="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1.5">Project Start Date (Week 1) <span class="text-rose-500">*</span></label>
+                        <input type="date" id="provStartDate" required
+                            class="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1.5">Nama Admin Project <span class="text-rose-500">*</span></label>
+                        <input type="text" id="provAdminName" required placeholder="Contoh: Budi Santoso"
+                            class="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1.5">Access Code / PIN Admin <span class="text-rose-500">*</span></label>
+                        <input type="text" id="provAdminCode" required minlength="4" placeholder="Minimal 4 karakter, mis. 889900"
+                            class="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1.5">Email Gmail Anda (Opsional)</label>
+                        <input type="email" id="provClientEmail" placeholder="Untuk akses langsung ke Google Sheet"
+                            class="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1.5">WhatsApp Support (Opsional)</label>
+                        <input type="text" id="provWhatsapp" placeholder="62812..."
+                            class="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    </div>
+                </div>
+
+                <button type="submit" id="btnCreateProject"
+                    class="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-sm transition flex items-center justify-center gap-2 cursor-pointer">
+                    <i class="fa-solid fa-rocket"></i> <span>Buat Project Sekarang</span>
+                </button>
+            </form>
+
+            <!-- Provision Result -->
+            <div id="provisionResult" class="hidden mt-6 p-5 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-3">
+                <div class="flex items-center gap-2 text-emerald-800 font-bold text-sm">
+                    <i class="fa-solid fa-circle-check text-emerald-600 text-base"></i>
+                    <span>Project Berhasil Dibuat!</span>
+                </div>
+                <div class="text-xs text-slate-700 space-y-1.5">
+                    <div><strong>Workspace ID:</strong> <code id="resClientId" class="bg-white px-2 py-0.5 rounded border border-emerald-200 font-bold"></code></div>
+                    <div><strong>Link Tim Lapangan:</strong> <a id="resAppUrl" href="#" target="_blank" class="text-emerald-700 underline font-semibold break-all"></a></div>
+                    <div><strong>Google Spreadsheet:</strong> <a id="resSheetUrl" href="#" target="_blank" class="text-emerald-700 underline font-semibold break-all">Buka Spreadsheet</a></div>
+                    <div id="resShareNote" class="text-slate-600"></div>
+                </div>
+                <div class="pt-2 flex flex-wrap gap-2">
+                    <button type="button" onclick="goToManageCreated()" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 cursor-pointer">
+                        Kelola User & Master Data
+                    </button>
+                    <a id="resOpenAppBtn" href="#" target="_blank" class="px-4 py-2 rounded-xl bg-white text-emerald-700 border border-emerald-300 text-xs font-bold hover:bg-emerald-100">
+                        Buka Aplikasi Lapangan
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 2: MANAGE PROJECT -->
+        <div id="panelManage" class="hidden space-y-6">
+            <!-- Admin Login Card -->
+            <div id="adminLoginCard" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6">
+                <h2 class="text-base font-bold text-slate-900 mb-1">Masuk Sebagai Project Admin</h2>
+                <p class="text-xs text-slate-500 mb-4">Gunakan Workspace ID dan Access Code user dengan jabatan mengandung kata <strong>Admin</strong>.</p>
+                <form onsubmit="submitAdminLogin(event)" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <input type="text" id="admClientId" required placeholder="Workspace ID (cth: demo)"
+                        class="px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    <input type="password" id="admAccessCode" required placeholder="Access Code Admin"
+                        class="px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    <button type="submit" id="btnAdminLogin"
+                        class="py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition cursor-pointer">
+                        Masuk Admin
+                    </button>
+                </form>
+            </div>
+
+            <!-- Admin Dashboard -->
+            <div id="adminDashboard" class="hidden space-y-6">
+                <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-600">Project Aktif</span>
+                        <h3 id="dashTitle" class="text-lg font-bold text-slate-900"></h3>
+                        <p class="text-xs text-slate-500">Workspace ID: <code id="dashClientId" class="font-bold"></code></p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <a id="dashOpenApp" href="#" target="_blank" class="px-3.5 py-2.5 min-h-[40px] rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 active:scale-95 transition inline-flex items-center">
+                            <i class="fa-solid fa-mobile-screen mr-1.5"></i> Buka App
+                        </a>
+                        <a id="dashOpenTracker" href="#" target="_blank" class="px-3.5 py-2.5 min-h-[40px] rounded-xl bg-sky-600 text-white text-xs font-bold hover:bg-sky-700 active:scale-95 transition inline-flex items-center">
+                            <i class="fa-solid fa-chart-line mr-1.5"></i> Buka Tracker
+                        </a>
+                        <a id="dashOpenSheet" href="#" target="_blank" class="px-3.5 py-2.5 min-h-[40px] rounded-xl bg-slate-100 text-slate-700 text-xs font-bold hover:bg-slate-200 active:scale-95 transition inline-flex items-center">
+                            <i class="fa-solid fa-table mr-1.5"></i> Buka Sheet
+                        </a>
+                        <button type="button" onclick="adminLogout()" class="px-3.5 py-2.5 min-h-[40px] rounded-xl bg-rose-50 text-rose-600 text-xs font-bold hover:bg-rose-100 active:scale-95 transition cursor-pointer">
+                            Keluar
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Users Manager -->
+                <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6">
+                    <div class="flex items-center justify-between mb-4">
+                        <div>
+                            <h3 class="text-base font-bold text-slate-900">Daftar User Lapangan</h3>
+                            <p class="text-xs text-slate-500">Jabatan dengan kata "Admin" dapat mengakses panel ini.</p>
+                        </div>
+                        <button type="button" onclick="addUserRow()" class="px-3 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold hover:bg-emerald-100 cursor-pointer">
+                            <i class="fa-solid fa-user-plus mr-1"></i> Tambah User
+                        </button>
+                    </div>
+                    <div id="usersContainer" class="space-y-2.5 mb-4"></div>
+                    <button type="button" onclick="saveUsers()" id="btnSaveUsers" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
+                        Simpan Perubahan User
+                    </button>
+                </div>
+
+                <!-- Master Settings Manager -->
+                <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-4">
+                    <h3 class="text-base font-bold text-slate-900">Pengaturan Project & Master Dropdown</h3>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">Nama Project</label>
+                            <input type="text" id="setCompanyName" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">Project Start Date</label>
+                            <input type="date" id="setStartDate" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1">WhatsApp Support</label>
+                            <input type="text" id="setWhatsapp" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 gap-5">
+                        <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
+                            <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Contractors</label>
+                            <div class="flex gap-2 mb-3">
+                                <input type="text" id="inputContractors" onkeydown="if(event.key==='Enter'){event.preventDefault();addSettingItem('contractors','inputContractors');}"
+                                    placeholder="Tambah kontraktor baru..." class="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                                <button type="button" onclick="addSettingItem('contractors','inputContractors')"
+                                    class="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer shrink-0">
+                                    <i class="fa-solid fa-plus"></i><span>Tambah</span>
+                                </button>
+                            </div>
+                            <div id="listContractors" class="flex flex-wrap gap-2"></div>
+                        </div>
+
+                        <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
+                            <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Locations</label>
+                            <div class="flex gap-2 mb-3">
+                                <input type="text" id="inputLocations" onkeydown="if(event.key==='Enter'){event.preventDefault();addSettingItem('locations','inputLocations');}"
+                                    placeholder="Tambah lokasi / area baru..." class="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                                <button type="button" onclick="addSettingItem('locations','inputLocations')"
+                                    class="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer shrink-0">
+                                    <i class="fa-solid fa-plus"></i><span>Tambah</span>
+                                </button>
+                            </div>
+                            <div id="listLocations" class="flex flex-wrap gap-2"></div>
+                        </div>
+
+                        <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
+                            <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Type of Hazard</label>
+                            <div class="flex gap-2 mb-3">
+                                <input type="text" id="inputHazards" onkeydown="if(event.key==='Enter'){event.preventDefault();addSettingItem('hazardTypes','inputHazards');}"
+                                    placeholder="Tambah kategori bahaya..." class="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                                <button type="button" onclick="addSettingItem('hazardTypes','inputHazards')"
+                                    class="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer shrink-0">
+                                    <i class="fa-solid fa-plus"></i><span>Tambah</span>
+                                </button>
+                            </div>
+                            <div id="listHazards" class="flex flex-wrap gap-2"></div>
+                        </div>
+
+                        <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
+                            <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Type of Finding</label>
+                            <div class="flex gap-2 mb-3">
+                                <input type="text" id="inputFindings" onkeydown="if(event.key==='Enter'){event.preventDefault();addSettingItem('findingTypes','inputFindings');}"
+                                    placeholder="Tambah jenis temuan..." class="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                                <button type="button" onclick="addSettingItem('findingTypes','inputFindings')"
+                                    class="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer shrink-0">
+                                    <i class="fa-solid fa-plus"></i><span>Tambah</span>
+                                </button>
+                            </div>
+                            <div id="listFindings" class="flex flex-wrap gap-2"></div>
+                        </div>
+                    </div>
+                    <input type="hidden" id="setSeverities">
+
+                    <button type="button" onclick="saveSettings()" id="btnSaveSettings" class="w-full sm:w-auto min-h-[46px] px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-sm font-bold shadow-sm transition cursor-pointer">
+                        <i class="fa-solid fa-floppy-disk mr-1.5"></i> Simpan Pengaturan Project
+                    </button>
+                </div>
+
+                <!-- Audit & Integrity Dashboard (SHA-256 Chain) -->
+                <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <h3 class="text-base font-bold text-slate-900">Audit &amp; Integrity (SHA-256 Chain)</h3>
+                            <p class="text-xs text-slate-500">Verifikasi rantai kriptografi append-only &amp; jangkar KV untuk mendeteksi manipulasi data.</p>
+                        </div>
+                        <span id="auditBadge" class="px-3 py-1.5 rounded-full text-xs font-bold bg-slate-100 text-slate-600">
+                            Belum Diverifikasi
+                        </span>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                        <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+                            <span class="text-slate-500 block mb-0.5">Transaksi Terverifikasi</span>
+                            <strong id="auditTotalCount" class="text-base font-bold text-slate-900">-</strong>
+                        </div>
+                        <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 sm:col-span-2">
+                            <span class="text-slate-500 block mb-0.5">Latest Chain Head (HMAC-SHA256)</span>
+                            <code id="auditLatestHash" class="text-[11px] font-mono text-slate-800 break-all">-</code>
+                        </div>
+                    </div>
+
+                    <div id="auditFailureBox" class="hidden p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-medium"></div>
+
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" onclick="runAuditVerification()" id="btnRunAudit"
+                            class="min-h-[44px] px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-95 text-white text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5">
+                            <i class="fa-solid fa-shield-check"></i><span>Run Full Audit Verification</span>
+                        </button>
+                        <button type="button" onclick="exportAuditProof()" id="btnExportAudit" disabled
+                            class="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 text-xs font-bold transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5">
+                            <i class="fa-solid fa-download"></i><span>Export Audit Proof (JSON)</span>
+                        </button>
+                    </div>
+
+                    <div id="auditRecordsBox" class="hidden overflow-x-auto">
+                        <table class="w-full text-left text-xs border-collapse">
+                            <thead>
+                                <tr class="border-b border-slate-200 text-slate-500 uppercase text-[10px]">
+                                    <th class="py-2 pr-3">Seq</th>
+                                    <th class="py-2 pr-3">Obs ID</th>
+                                    <th class="py-2 pr-3">Event</th>
+                                    <th class="py-2 pr-3">Actor</th>
+                                    <th class="py-2 pr-3">UTC</th>
+                                    <th class="py-2">Hash</th>
+                                </tr>
+                            </thead>
+                            <tbody id="auditRecordsBody" class="divide-y divide-slate-100 font-mono text-[11px]"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let adminToken = '';
+        let adminClientId = '';
+        let adminUsers = [];
+        let adminSettingsLists = {
+            contractors: [],
+            locations: [],
+            hazardTypes: [],
+            findingTypes: []
+        };
+        let lastCreated = null;
+
+        document.getElementById('provStartDate').value = new Date().toISOString().slice(0, 10);
+
+        function showAlert(msg, type = 'info') {
+            const el = document.getElementById('alertBox');
+            el.className = 'mb-5 px-4 py-3 rounded-2xl text-sm font-medium border ' + (
+                type === 'error' ? 'bg-rose-50 text-rose-700 border-rose-200' :
+                type === 'success' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                'bg-sky-50 text-sky-700 border-sky-200'
+            );
+            el.textContent = msg;
+            el.classList.remove('hidden');
+        }
+
+        function switchTab(tab) {
+            document.getElementById('alertBox').classList.add('hidden');
+            const isCreate = tab === 'create';
+            document.getElementById('panelCreate').classList.toggle('hidden', !isCreate);
+            document.getElementById('panelManage').classList.toggle('hidden', isCreate);
+            document.getElementById('tabBtnCreate').className = isCreate
+                ? 'py-2.5 px-4 rounded-xl text-sm font-bold bg-emerald-600 text-white transition'
+                : 'py-2.5 px-4 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-50 transition';
+            document.getElementById('tabBtnManage').className = !isCreate
+                ? 'py-2.5 px-4 rounded-xl text-sm font-bold bg-emerald-600 text-white transition'
+                : 'py-2.5 px-4 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-50 transition';
+        }
+
+        function onLicenseInput(el) {
+            el.value = el.value.toUpperCase().replace(/[^A-Z0-9-]/g, '');
+            const badge = document.getElementById('licenseStatusBadge');
+            if (badge) {
+                badge.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-white/90 text-slate-500 border border-slate-200';
+                badge.textContent = el.value.trim() ? 'Siap dicek' : 'Wajib diisi';
+            }
+        }
+
+        async function verifyLicenseLive() {
+            const code = document.getElementById('provInviteCode').value.trim().toUpperCase();
+            const badge = document.getElementById('licenseStatusBadge');
+            if (!code || !badge) return;
+            badge.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200';
+            badge.textContent = 'Mengecek...';
+            try {
+                const resp = await fetch(`/api/invites/check?code=${encodeURIComponent(code)}`);
+                const res = await resp.json();
+                if (res.valid) {
+                    badge.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300';
+                    badge.textContent = '✓ ' + (res.message || 'Lisensi Valid');
+                } else {
+                    badge.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300';
+                    badge.textContent = '✗ ' + (res.message || 'Tidak Valid');
+                }
+            } catch {
+                badge.textContent = 'Gagal cek';
+            }
+        }
+
+        async function submitCreateProject(e) {
+            e.preventDefault();
+            const btn = document.getElementById('btnCreateProject');
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> <span>Membuat Workspace...</span>';
+            try {
+                const resp = await fetch('/api/provision', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        inviteCode: document.getElementById('provInviteCode').value.trim(),
+                        projectName: document.getElementById('provProjectName').value.trim(),
+                        projectStartDate: document.getElementById('provStartDate').value,
+                        adminName: document.getElementById('provAdminName').value.trim(),
+                        adminCode: document.getElementById('provAdminCode').value.trim(),
+                        clientEmail: document.getElementById('provClientEmail').value.trim(),
+                        supportWhatsapp: document.getElementById('provWhatsapp').value.trim()
+                    })
+                });
+                const res = await resp.json();
+                if (res.status !== 'Success') {
+                    showAlert(res.message || 'Gagal membuat project.', 'error');
+                    return;
+                }
+                lastCreated = {
+                    client_id: res.tenant.client_id,
+                    adminCode: document.getElementById('provAdminCode').value.trim()
+                };
+                document.getElementById('resClientId').textContent = res.tenant.client_id;
+                document.getElementById('resAppUrl').textContent = res.appUrl;
+                document.getElementById('resAppUrl').href = res.appUrl;
+                document.getElementById('resOpenAppBtn').href = res.appUrl;
+                document.getElementById('resSheetUrl').href = res.spreadsheetUrl;
+                document.getElementById('resShareNote').textContent = res.share && res.share.shared
+                    ? `Spreadsheet sudah dibagikan ke ${res.share.email} sebagai Editor.`
+                    : (res.share && res.share.warning ? `Catatan share Sheet: ${res.share.warning}` : '');
+                document.getElementById('provisionResult').classList.remove('hidden');
+                showAlert('Workspace project siap digunakan!', 'success');
+            } catch (err) {
+                showAlert('Koneksi gagal: ' + err.message, 'error');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fa-solid fa-rocket"></i> <span>Buat Project Sekarang</span>';
+            }
+        }
+
+        function goToManageCreated() {
+            if (!lastCreated) return;
+            switchTab('manage');
+            document.getElementById('admClientId').value = lastCreated.client_id;
+            document.getElementById('admAccessCode').value = lastCreated.adminCode;
+        }
+
+        async function submitAdminLogin(e) {
+            e.preventDefault();
+            const clientId = document.getElementById('admClientId').value.trim().toLowerCase();
+            const code = document.getElementById('admAccessCode').value.trim();
+            const btn = document.getElementById('btnAdminLogin');
+            btn.disabled = true;
+            try {
+                const resp = await fetch('/api/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ client_id: clientId, code, deviceId: 'ADMIN_PORTAL' })
+                });
+                const res = await resp.json();
+                if (res.status !== 'Success') {
+                    showAlert(res.message || 'Login gagal.', 'error');
+                    return;
+                }
+                if (!res.user || !res.user.isAdmin) {
+                    showAlert('Akun ini bukan Project Admin (jabatan harus mengandung kata "Admin").', 'error');
+                    return;
+                }
+                adminToken = res.token;
+                adminClientId = res.client_id;
+                await loadAdminOverview();
+            } catch (err) {
+                showAlert('Gagal login: ' + err.message, 'error');
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        async function loadAdminOverview() {
+            const resp = await fetch('/api/tenant-admin/overview', {
+                headers: { Authorization: `Bearer ${adminToken}` }
+            });
+            const res = await resp.json();
+            if (res.status !== 'Success') {
+                showAlert(res.message || 'Gagal memuat data admin.', 'error');
+                return;
+            }
+            document.getElementById('adminLoginCard').classList.add('hidden');
+            document.getElementById('adminDashboard').classList.remove('hidden');
+            document.getElementById('dashTitle').textContent = res.tenant.companyName;
+            document.getElementById('dashClientId').textContent = res.tenant.client_id;
+            document.getElementById('dashOpenApp').href = `/${encodeURIComponent(res.tenant.client_id)}`;
+            document.getElementById('dashOpenTracker').href = `/${encodeURIComponent(res.tenant.client_id)}/tracker`;
+            document.getElementById('dashOpenSheet').href = res.tenant.spreadsheetUrl;
+
+            adminUsers = res.users || [];
+            renderUsers();
+
+            document.getElementById('setCompanyName').value = res.tenant.companyName || '';
+            document.getElementById('setStartDate').value = res.tenant.projectStartDate || '';
+            document.getElementById('setWhatsapp').value = res.tenant.supportWhatsapp || '';
+            adminSettingsLists = {
+                contractors: [...(res.settings.contractors || [])],
+                locations: [...(res.settings.locations || [])],
+                hazardTypes: [...(res.settings.hazardTypes || [])],
+                findingTypes: [...(res.settings.findingTypes || [])]
+            };
+            renderAllSettingLists();
+            document.getElementById('setSeverities').value = JSON.stringify(res.settings.severities || []);
+        }
+
+        function renderUsers() {
+            const container = document.getElementById('usersContainer');
+            container.innerHTML = adminUsers.map((u, idx) => `
+                <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                    <input type="text" value="${escapeAttr(u.code)}" onchange="adminUsers[${idx}].code=this.value" placeholder="Access Code" class="sm:col-span-2 px-2.5 py-2 rounded-lg border border-slate-200 text-xs font-mono bg-white">
+                    <input type="text" value="${escapeAttr(u.name)}" onchange="adminUsers[${idx}].name=this.value" placeholder="Nama" class="sm:col-span-3 px-2.5 py-2 rounded-lg border border-slate-200 text-xs bg-white">
+                    <input type="text" value="${escapeAttr(u.jabatan)}" onchange="adminUsers[${idx}].jabatan=this.value" placeholder="Jabatan" class="sm:col-span-3 px-2.5 py-2 rounded-lg border border-slate-200 text-xs bg-white">
+                    <input type="text" value="${escapeAttr(u.company)}" onchange="adminUsers[${idx}].company=this.value" placeholder="Perusahaan" class="sm:col-span-3 px-2.5 py-2 rounded-lg border border-slate-200 text-xs bg-white">
+                    <button type="button" onclick="adminUsers.splice(${idx},1); renderUsers();" class="sm:col-span-1 text-rose-500 hover:text-rose-700 text-xs font-bold py-2 cursor-pointer" title="Hapus">
+                        <i class="fa-solid fa-trash"></i>
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        function escapeAttr(val) {
+            return String(val || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+        }
+
+        function addUserRow() {
+            adminUsers.push({ code: '', name: '', jabatan: 'HSE Inspector', company: document.getElementById('setCompanyName').value || '' });
+            renderUsers();
+        }
+
+        async function saveUsers() {
+            const btn = document.getElementById('btnSaveUsers');
+            btn.disabled = true;
+            try {
+                const resp = await fetch('/api/tenant-admin/users', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+                    body: JSON.stringify({ users: adminUsers })
+                });
+                const res = await resp.json();
+                showAlert(res.status === 'Success' ? `Berhasil menyimpan ${res.count} user!` : (res.message || 'Gagal.'), res.status === 'Success' ? 'success' : 'error');
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        const SETTING_CONTAINER_MAP = {
+            contractors: 'listContractors',
+            locations: 'listLocations',
+            hazardTypes: 'listHazards',
+            findingTypes: 'listFindings'
+        };
+
+        function renderAllSettingLists() {
+            Object.keys(SETTING_CONTAINER_MAP).forEach((key) => renderSettingList(key));
+        }
+
+        function renderSettingList(key) {
+            const container = document.getElementById(SETTING_CONTAINER_MAP[key]);
+            if (!container) return;
+            const items = adminSettingsLists[key] || [];
+            if (items.length === 0) {
+                container.innerHTML = '<span class="text-xs text-slate-400 italic">Belum ada item. Tambahkan di atas.</span>';
+                return;
+            }
+            container.innerHTML = items.map((val, idx) => `
+                <div class="chip-enter inline-flex items-center gap-1.5 pl-3.5 pr-1.5 py-1.5 rounded-full bg-white border border-slate-200 shadow-xs text-xs font-medium text-slate-700">
+                    <span>${escapeAttr(val)}</span>
+                    <button type="button" onclick="removeSettingItem('${key}', ${idx}, this)"
+                        class="w-7 h-7 rounded-full hover:bg-rose-50 text-slate-400 hover:text-rose-600 active:scale-90 transition flex items-center justify-center cursor-pointer" title="Hapus">
+                        <i class="fa-solid fa-xmark text-xs"></i>
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        function addSettingItem(key, inputId) {
+            const input = document.getElementById(inputId);
+            if (!input) return;
+            const val = input.value.trim();
+            if (!val) return;
+            if (!adminSettingsLists[key].some(x => x.toLowerCase() === val.toLowerCase())) {
+                adminSettingsLists[key].push(val);
+                renderSettingList(key);
+            }
+            input.value = '';
+            input.focus();
+        }
+
+        function removeSettingItem(key, idx, btnEl) {
+            const chip = btnEl ? btnEl.closest('div') : null;
+            if (chip) {
+                chip.classList.remove('chip-enter');
+                chip.classList.add('chip-exit');
+                setTimeout(() => {
+                    adminSettingsLists[key].splice(idx, 1);
+                    renderSettingList(key);
+                }, 170);
+            } else {
+                adminSettingsLists[key].splice(idx, 1);
+                renderSettingList(key);
+            }
+        }
+
+        async function saveSettings() {
+            const btn = document.getElementById('btnSaveSettings');
+            btn.disabled = true;
+            let severities = ['Minor', 'Major', 'Serious', 'Positive Observation'];
+            try { severities = JSON.parse(document.getElementById('setSeverities').value || '[]'); } catch { }
+            try {
+                const resp = await fetch('/api/tenant-admin/settings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+                    body: JSON.stringify({
+                        companyName: document.getElementById('setCompanyName').value.trim(),
+                        projectStartDate: document.getElementById('setStartDate').value,
+                        supportWhatsapp: document.getElementById('setWhatsapp').value.trim(),
+                        contractors: adminSettingsLists.contractors,
+                        locations: adminSettingsLists.locations,
+                        hazardTypes: adminSettingsLists.hazardTypes,
+                        findingTypes: adminSettingsLists.findingTypes,
+                        severities
+                    })
+                });
+                const res = await resp.json();
+                showAlert(res.status === 'Success' ? 'Pengaturan project tersimpan!' : (res.message || 'Gagal.'), res.status === 'Success' ? 'success' : 'error');
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        function adminLogout() {
+            adminToken = '';
+            adminClientId = '';
+            document.getElementById('adminDashboard').classList.add('hidden');
+            document.getElementById('adminLoginCard').classList.remove('hidden');
+        }
+
+        let lastAuditPayload = null;
+
+        async function runAuditVerification() {
+            const btn = document.getElementById('btnRunAudit');
+            const badge = document.getElementById('auditBadge');
+            const failBox = document.getElementById('auditFailureBox');
+            btn.disabled = true;
+            badge.className = 'px-3 py-1.5 rounded-full text-xs font-bold bg-slate-100 text-slate-600';
+            badge.textContent = 'Memverifikasi...';
+            failBox.classList.add('hidden');
+
+            try {
+                const resp = await fetch('/api/audit/verify', {
+                    headers: { Authorization: `Bearer ${adminToken}` }
+                });
+                const res = await resp.json();
+                if (res.status !== 'Success' || !res.audit) {
+                    showAlert(res.message || 'Gagal verifikasi audit.', 'error');
+                    return;
+                }
+                lastAuditPayload = res;
+                const a = res.audit;
+                document.getElementById('auditTotalCount').textContent = `${a.totalRecords} record (seq #${a.latestSeq})`;
+                document.getElementById('auditLatestHash').textContent = a.latestHash || '-';
+                document.getElementById('btnExportAudit').disabled = false;
+
+                if (a.integrityStatus === 'VERIFIED_INTACT') {
+                    badge.className = 'px-3 py-1.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800';
+                    badge.textContent = 'VERIFIED INTACT';
+                } else if (a.integrityStatus === 'EMPTY') {
+                    badge.className = 'px-3 py-1.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800';
+                    badge.textContent = 'BELUM ADA LOG AUDIT';
+                } else {
+                    badge.className = 'px-3 py-1.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800';
+                    badge.textContent = 'TAMPER DETECTED';
+                    if (a.failure) {
+                        failBox.textContent = `Peringatan Integritas (seq #${a.failure.seq}): ${a.failure.reason}`;
+                        failBox.classList.remove('hidden');
+                    }
+                }
+
+                const rows = a.recentRecords || [];
+                const tbody = document.getElementById('auditRecordsBody');
+                if (rows.length > 0) {
+                    tbody.innerHTML = rows.map((r) => `
+                        <tr>
+                            <td class="py-2 pr-3 font-bold">#${r.seq}</td>
+                            <td class="py-2 pr-3">${escapeAttr(r.obs_id)}</td>
+                            <td class="py-2 pr-3"><span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700">${escapeAttr(r.event_type)}</span></td>
+                            <td class="py-2 pr-3 font-sans">${escapeAttr(r.actor_id)}</td>
+                            <td class="py-2 pr-3">${escapeAttr(String(r.timestamp_utc || '').slice(0, 19).replace('T', ' '))}</td>
+                            <td class="py-2 text-slate-500">${escapeAttr(String(r.current_hash || '').slice(0, 16))}...</td>
+                        </tr>
+                    `).join('');
+                    document.getElementById('auditRecordsBox').classList.remove('hidden');
+                }
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        function exportAuditProof() {
+            if (!lastAuditPayload) return;
+            const blob = new Blob([JSON.stringify(lastAuditPayload, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `audit-proof-${adminClientId}-${new Date().toISOString().slice(0, 10)}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+    </script>
+</body>
+</html>

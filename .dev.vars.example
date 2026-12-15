@@ -1,0 +1,21 @@
+# Copy file ini menjadi .dev.vars untuk testing lokal dengan `npx wrangler dev`
+# JANGAN commit file .dev.vars ke GitHub!
+
+# Google OAuth2 (Akun @gmail.com 5 TB Pemilik Aplikasi)
+GOOGLE_CLIENT_ID=your_google_client_id.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=your_google_client_secret
+GOOGLE_REFRESH_TOKEN=your_permanent_refresh_token
+
+# JWT Secret (minimal 32 karakter acak, contoh: hasil `openssl rand -hex 32`)
+JWT_SECRET=ganti_dengan_minimal_32_karakter_acak_yang_kuat
+
+# Audit Chain Secret (HMAC-SHA256 untuk Audit_Ledger anti-tampering)
+AUDIT_SECRET_KEY=ganti_dengan_minimal_32_karakter_acak_yang_kuat
+
+# Groq AI API Key (untuk AI HSE Assist)
+GROQ_API_KEY=gsk_your_groq_api_key_here
+
+# Legacy GAS fallback (dipertahankan sementara selama masa transisi bertahap)
+GAS_PRIMARY_URL=
+GAS_NODES=
+TRACKER_GAS_URL=

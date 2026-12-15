@@ -1,10 +1,37 @@
 {
-  "name": "dolof-pohan",
-  "main": "src/index.js",
-  "compatibility_date": "2026-11-28",
-  "keep_vars": true,
-  "assets": {
-    "directory": "./public",
-    "binding": "ASSETS"
-  }
+	"name": "hsse-tech",
+	"main": "src/index.js",
+	"compatibility_date": "2026-11-28",
+	"keep_vars": true,
+	"assets": {
+		"directory": "./public",
+		"binding": "ASSETS"
+	},
+	"kv_namespaces": [
+		{
+			"binding": "KV_IAPPS",
+			"id": "24c5003e22b84f5480f5c929db75ca5d"
+		}
+	],
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "AUDIT_SEQUENCER",
+				"class_name": "TenantAuditSequencer"
+			}
+		]
+	},
+	"migrations": [
+		{
+			"tag": "v1",
+			"new_sqlite_classes": [
+				"TenantAuditSequencer"
+			]
+		}
+	],
+	"triggers": {
+		"crons": [
+			"59 23 * * *"
+		]
+	}
 }
