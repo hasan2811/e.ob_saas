@@ -1,0 +1,115 @@
+# Dokumentasi Arsitektur & Operasional: e-Obs SaaS (`app.hsse.tech`)
+
+Dokumen ini merangkum seluruh arsitektur, alur bisnis, struktur kode, endpoint API, dan SOP deploy **e-Obs SaaS** (migrasi penuh dari Google Apps Script ke **Cloudflare Workers + Durable Objects + KV + Google Sheets/Drive REST API**).
+
+---
+
+## 1. Pemisahan 3 Layanan Cloudflare (Wajib Dijaga)
+
+| Layanan | Domain | Worker Name | Akun Cloudflare | Fungsi |
+| :--- | :--- | :--- | :--- | :--- |
+| **Storefront & Payment** | `hsse.tech` / `www.hsse.tech` | `hsse-tech` | `2aa58bf9...` | Katalog produk Astro + D1 + checkout Lynk.id |
+| **e-Obs SaaS App** | `app.hsse.tech` | `eobs-saas` | `2aa58bf9...` | Aplikasi multi-tenant, Portal Admin, Tracker, & Audit Chain |
+| **Klien Pertama (Legacy)** | `cgk5.site` | `e-obs` | `semonpungkot` (`a2739426...`) | Sistem klien pertama yang sudah berjalan — **jangan disentuh** |
+
+> **Aturan Emas:** Repository ini (`hasan2811/e.ob_saas.git`) hanya untuk Worker **`eobs-saas`** (`app.hsse.tech`). Jangan mengubah `"name"` di `wrangler.jsonc` kembali menjadi `"e-obs"` atau `"hsse-tech"`.
+
+---
+
+## 2. Arsitektur Multi-Tenant & Penyimpanan (5 TB Google Drive)
+
+* **OAuth2 Terpusat:** Seluruh akses Google Sheets & Drive memakai **1 `GOOGLE_REFRESH_TOKEN`** milik akun `@gmail.com` 5 TB pemilik SaaS. Klien **tidak perlu** login Google OAuth dan tetap tidak menjadi *Owner* file (hak milik penuh tetap di Drive 5 TB Anda; email klien opsional diberi akses *Editor* pada Spreadsheet proyeknya saja).
+* **KV Namespace (`KV_IAPPS`, ID: `fc9a4969b00f42f9a55dd169a86f4f4c`):**
+  * `google_access_token` — Cache `access_token` OAuth2 (TTL ~50 menit).
+  * `tenant:<client_id>` — Registry proyek (`spreadsheetId`, `folderId`, `projectStartDate`, `companyName`, `supportWhatsapp`, `active`, `tier`). Menjadi *kill-switch* lisensi (`active: false` → HTTP `403`).
+  * `invite:<CODE>` — Lisensi aktivasi (`EOBS-XXXX-XXXX-XXXX`, `maxProjects`, `used`, `active`, `lastClientId`).
+  * `cache:users:<client_id>` — Cache daftar user (`user!A:D`, TTL 120 detik).
+  * `cache:settings:<client_id>` — Cache `Master_Settings!A:E` (TTL 300 detik).
+  * `login_guard:<client_id>:<deviceId>` — Proteksi brute-force login (3x → 1 jam, 4x → 10 hari, 5x → permanen).
+  * `feed_ver:<client_id>` — ETag & `lastUpdated` untuk *delta sync* `getFeed`.
+  * `chain_head:<client_id>` — Jangkar (*anchor*) `seq` & `current_hash` terakhir untuk `Audit_Ledger`.
+  * `checkpoint:<client_id>:<YYYY-MM-DD>` — Snapshot jangkar harian dari Cron `23:59 UTC`.
+
+---
+
+## 3. Struktur Kode (`src/` & `public/`)
+
+### Backend (`src/`)
+* [src/index.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/index.js) — Router utama Worker, cron `scheduled()`, serta ekspor Durable Object `TenantAuditSequencer`.
+* [src/lib/http.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/lib/http.js) — Helper `jsonResponse` & `CORS_HEADERS`.
+* [src/lib/googleClient.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/lib/googleClient.js) — OAuth token manager, `fetchWithRetry` (`429`/`503`), serta wrapper Sheets API v4 (`getSheetValues`, `appendSheetValues`, `updateSheetValues`, `clearSheetRange`, `deleteSheetRow`, `batchUpdateSpreadsheet`).
+* [src/lib/driveClient.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/lib/driveClient.js) — Upload gambar Base64 *multipart* ke Drive + hitung `photo_sha256`, serta `fetchDriveImage`.
+* [src/lib/jwt.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/lib/jwt.js) — Sign & verify JWT (HMAC-SHA256 via Web Crypto API, berlaku 24 jam).
+* [src/lib/tenant.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/lib/tenant.js) — `getTenant()` & `getMasterSettingsForTenant()` (default `supportWhatsapp`: `6281366303014`).
+* [src/lib/auth.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/lib/auth.js) — Middleware `authenticateRequest()` (validasi Bearer JWT + `tenant.active`).
+* [src/lib/setupDatabase.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/lib/setupDatabase.js) — `ensureSpreadsheetStructure()` membuat 4 tab baku (`user`, `Master_Settings`, `Data_Observations`, `Audit_Ledger`).
+* [src/lib/feed.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/lib/feed.js) — Cache edge terisolasi per `client_id` + *summary projection*.
+* [src/lib/auditLedger.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/lib/auditLedger.js) — Algoritma HMAC-SHA256 chain (`valueInputOption: "RAW"`), `verifyTenantAuditChain()`, dan `verifyDrivePhotoIntegrity()`.
+* [src/do/auditSequencer.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/do/auditSequencer.js) — Durable Object `TenantAuditSequencer` (antrean *single-threaded* per `client_id` untuk mencegah *race condition* / *forking*).
+* [src/routes/login.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/login.js) — `POST /api/login` (plus `isAdmin` claim jika jabatan mengandung `"Admin"`).
+* [src/routes/gateway.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/gateway.js) — `GET /api/gateway` (`getSettings`, `getFeed`, `getDetail`).
+* [src/routes/gatewayWrite.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/gatewayWrite.js) — `POST /api/gateway` (`newReport`, `editReport`, `updateReport`, `sendReminder`, `deleteReport`) + pencatatan otomatis ke `Audit_Ledger`.
+* [src/routes/img.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/img.js) — `GET /api/img?id=<FILE_ID>` (proxy gambar privat Drive, cache 24 jam, lolos firewall Wi-Fi kantor).
+* [src/routes/provision.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/provision.js) — `POST /api/admin/invites` (batch 1–100 lisensi), `GET /api/admin/invites`, `GET /api/invites/check`, & `POST /api/provision`.
+* [src/routes/tenantAdmin.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/tenantAdmin.js) — `GET /api/tenant-admin/overview`, `POST /api/tenant-admin/users`, `POST /api/tenant-admin/settings` (khusus JWT `isAdmin: true`).
+* [src/routes/tracker.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/tracker.js) — `GET /api/tracker` multi-tenant (`?client=<client_id>`).
+* [src/routes/audit.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/audit.js) — `GET /api/audit/verify`, `GET /api/audit/verify-photo`, `GET /api/audit/checkpoints`, & `runDailyAuditCheckpoints()`.
+* [src/routes/tenantPwa.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/tenantPwa.js) — Routing `/<client_id>` & `/<client_id>/manifest.webmanifest` dinamis per project.
+
+### Frontend (`public/`)
+* [public/index.html](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/public/index.html) — PWA Aplikasi Lapangan (dengan reset cache otomatis saat logout atau pindah project, serta *skeleton empty-state fix*).
+* [public/admin.html](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/public/admin.html) — Portal Aktivasi Lisensi + Kelola Project (tombol `+ Tambah` mobile-friendly + panel Audit & Integrity SHA-256).
+* [public/license-gen.html](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/public/license-gen.html) — Generator License Key massal khusus Owner (untuk dijual di Lynk.id).
+* [public/tracker.html](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/public/tracker.html) — Live Tracker Dashboard (grafik Tren Observasi responsif + isolasi cache per `client_id`).
+* [public/sw.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/public/sw.js) — Service Worker (`eobs-app-shell-v9`).
+
+---
+
+## 4. Alur Bisnis & Monetisasi (Lynk.id → `app.hsse.tech`)
+
+```
+[Owner] buka /license-gen (pakai JWT_SECRET / ADMIN_SECRET)
+   └──► Generate 10–100 License Key acak (EOBS-XXXX-XXXX-XXXX, kuota 1)
+   └──► Copy-paste ke daftar voucher produk di Lynk.id
+
+[Pembeli] checkout di hsse.tech → Lynk.id → dapat License Key
+   └──► Buka https://app.hsse.tech/admin
+   └──► Input License Key, Nama Project, Start Date, Admin Name & PIN, (opsional Gmail)
+   └──► Sistem otomatis:
+         1. Buat Folder Drive & Spreadsheet di Drive 5 TB Owner
+         2. Inisialisasi 4 tab (user, Master_Settings, Data_Observations, Audit_Ledger)
+         3. Share Spreadsheet ke Gmail pembeli (opsional, Owner tetap Anda)
+         4. Simpan tenant:<client_id> di KV_IAPPS & tandai lisensi Terpakai
+   └──► Pembeli dapat link PWA unik:
+         - Aplikasi Lapangan : https://app.hsse.tech/<client_id>
+         - Tracker Dashboard : https://app.hsse.tech/<client_id>/tracker
+         - Panel Admin       : https://app.hsse.tech/admin (Tab Kelola Project)
+```
+
+---
+
+## 5. Secrets & SOP Pengembangan / Deploy
+
+### Daftar Secrets Wajib (`.dev.vars` untuk lokal, `wrangler secret` untuk produksi)
+* `GOOGLE_CLIENT_ID`
+* `GOOGLE_CLIENT_SECRET`
+* `GOOGLE_REFRESH_TOKEN`
+* `JWT_SECRET` (juga menjadi default `X-Admin-Key` bila `ADMIN_SECRET` tidak diset terpisah)
+* `AUDIT_SECRET_KEY` (kunci HMAC-SHA256 untuk `Audit_Ledger`)
+* `GROQ_API_KEY` (untuk AI HSE Assist)
+
+### Perintah Penting
+* **Testing Lokal:**
+  ```powershell
+  npx wrangler dev --port 8787 --test-scheduled
+  ```
+* **Deploy Update ke Produksi (`app.hsse.tech`):**
+  ```powershell
+  npx wrangler deploy
+  ```
+* **Push ke GitHub (`hasan2811/e.ob_saas.git`):**
+  ```powershell
+  git add .
+  git commit -m "deskripsi perubahan"
+  git push origin main
+  ```

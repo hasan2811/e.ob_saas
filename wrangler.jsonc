@@ -1,5 +1,5 @@
 {
-	"name": "hsse-tech",
+	"name": "eobs-saas",
 	"main": "src/index.js",
 	"compatibility_date": "2026-11-28",
 	"keep_vars": true,
@@ -10,7 +10,7 @@
 	"kv_namespaces": [
 		{
 			"binding": "KV_IAPPS",
-			"id": "24c5003e22b84f5480f5c929db75ca5d"
+			"id": "fc9a4969b00f42f9a55dd169a86f4f4c"
 		}
 	],
 	"durable_objects": {
