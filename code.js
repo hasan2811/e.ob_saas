@@ -2,18 +2,38 @@
  * @NotOnlyCurrentDoc
  */
 // ==========================================
-// KONFIGURASI ID (Ganti dengan ID asli hanya di editor GAS, jangan commit ke GitHub)
+// KONFIGURASI ID (Prioritas Runtime Config dari Pemanggil Library -> Properti Skrip -> Fallback)
 // ==========================================
-const SPREADSHEET_ID = 'YOUR_PRIMARY_SPREADSHEET_ID';
+const _PROPS = PropertiesService.getScriptProperties();
+
+let SPREADSHEET_ID = _PROPS.getProperty('SPREADSHEET_ID') || 'YOUR_PRIMARY_SPREADSHEET_ID';
 // Opsional: isi dengan ID Spreadsheet Read-Replica (IMPORTRANGE) jika menggunakan node GAS Read-Only terpisah
-const READ_REPLICA_SPREADSHEET_ID = '';
-const FOLDER_ID = 'YOUR_DRIVE_FOLDER_ID';
-const SCRIPT_NAME = 'HSE Observations App';
-// Nomor WhatsApp Support & Konsultasi (format internasional tanpa '+', mis. 6281266341595)
-const SUPPORT_WHATSAPP_NUMBER = '6281266341595';
+let READ_REPLICA_SPREADSHEET_ID = _PROPS.getProperty('READ_REPLICA_SPREADSHEET_ID') || '';
+let FOLDER_ID = _PROPS.getProperty('FOLDER_ID') || 'YOUR_DRIVE_FOLDER_ID';
+let SCRIPT_NAME = _PROPS.getProperty('SCRIPT_NAME') || 'HSE Observations App';
+// Nomor WhatsApp Support & Konsultasi (format internasional tanpa '+', mis. 6281366303014)
+let SUPPORT_WHATSAPP_NUMBER = _PROPS.getProperty('SUPPORT_WHATSAPP_NUMBER') || '6281366303014';
 // Konfigurasi Tanggal Mulai Project (Week 1 dimulai pada PROJECT_START_DATE, lalu bertambah tiap 7 hari)
 // Kosongkan PROJECT_START_DATE = '' jika ingin memakai ISO Week kalender standar (1-52).
-const PROJECT_START_DATE = '2026-05-04';
+let PROJECT_START_DATE = _PROPS.getProperty('PROJECT_START_DATE') || '2026-05-04';
+
+function applyRuntimeConfig_(runtimeConfig) {
+  if (!runtimeConfig || typeof runtimeConfig !== 'object') return;
+  if (runtimeConfig.spreadsheetId) SPREADSHEET_ID = String(runtimeConfig.spreadsheetId).trim();
+  if (runtimeConfig.readReplicaSpreadsheetId !== undefined) {
+    READ_REPLICA_SPREADSHEET_ID = String(runtimeConfig.readReplicaSpreadsheetId || '').trim();
+  }
+  if (runtimeConfig.folderId) FOLDER_ID = String(runtimeConfig.folderId).trim();
+  if (runtimeConfig.scriptName) SCRIPT_NAME = String(runtimeConfig.scriptName).trim();
+  if (runtimeConfig.supportWhatsapp) SUPPORT_WHATSAPP_NUMBER = String(runtimeConfig.supportWhatsapp).trim();
+  if (runtimeConfig.projectStartDate !== undefined) {
+    PROJECT_START_DATE = String(runtimeConfig.projectStartDate || '').trim();
+  }
+}
+
+function getCachePrefix_() {
+  return String(getReadSpreadsheetId() || SPREADSHEET_ID || 'default').slice(-16);
+}
 
 function computeProjectWeekServer(dateObj) {
   const validDate = (dateObj instanceof Date && !isNaN(dateObj.getTime())) ? dateObj : new Date();
@@ -47,54 +67,56 @@ function getFeedVersionInfo() {
     const bucket = Math.floor(Date.now() / 30000);
     return { etag: 'rep_' + bucket, lastUpdated: bucket * 30000 };
   }
+  const pfx = getCachePrefix_();
   // Hemat kuota PropertiesService (50.000/hari): cek CacheService terlebih dahulu
   const cache = CacheService.getScriptCache();
   try {
-    const cachedVer = cache.get('FEED_VERSION_CACHE');
+    const cachedVer = cache.get('FEED_VERSION_CACHE_' + pfx);
     if (cachedVer) return JSON.parse(cachedVer);
   } catch (e) {}
 
   const props = PropertiesService.getScriptProperties();
   const allProps = props.getProperties();
-  let etag = allProps['FEED_VERSION'] || '';
-  let lastUpdated = Number(allProps['FEED_LAST_UPDATED'] || '0');
+  let etag = allProps['FEED_VERSION_' + pfx] || '';
+  let lastUpdated = Number(allProps['FEED_LAST_UPDATED_' + pfx] || '0');
   if (!etag) {
     lastUpdated = Date.now();
     etag = lastUpdated.toString(36) + '_init';
     props.setProperties({
-      FEED_VERSION: etag,
-      FEED_LAST_UPDATED: String(lastUpdated)
+      ['FEED_VERSION_' + pfx]: etag,
+      ['FEED_LAST_UPDATED_' + pfx]: String(lastUpdated)
     });
   }
   const info = { etag: etag, lastUpdated: lastUpdated };
   try {
-    cache.put('FEED_VERSION_CACHE', JSON.stringify(info), FEED_CACHE_TTL_SEC);
+    cache.put('FEED_VERSION_CACHE_' + pfx, JSON.stringify(info), FEED_CACHE_TTL_SEC);
   } catch (e) {}
   return info;
 }
 
 function invalidateFeedCache() {
+  const pfx = getCachePrefix_();
   const props = PropertiesService.getScriptProperties();
   const now = Date.now();
   const newEtag = now.toString(36) + '_' + Math.random().toString(36).slice(2, 6);
   props.setProperties({
-    FEED_VERSION: newEtag,
-    FEED_LAST_UPDATED: String(now)
+    ['FEED_VERSION_' + pfx]: newEtag,
+    ['FEED_LAST_UPDATED_' + pfx]: String(now)
   });
 
   try {
     const cache = CacheService.getScriptCache();
-    const metaRaw = cache.get('FEED_CACHE_META');
-    const keysToRemove = ['FEED_CACHE_META', 'SETTINGS_CACHE', 'FEED_VERSION_CACHE'];
+    const metaRaw = cache.get('FEED_CACHE_META_' + pfx);
+    const keysToRemove = ['FEED_CACHE_META_' + pfx, 'SETTINGS_CACHE_' + pfx, 'FEED_VERSION_CACHE_' + pfx];
     if (metaRaw) {
       const meta = JSON.parse(metaRaw);
       const count = Number(meta.count || 0);
       for (let i = 0; i < count; i++) {
-        keysToRemove.push('FEED_CHUNK_' + i);
+        keysToRemove.push('FEED_CHUNK_' + pfx + '_' + i);
       }
     }
     cache.removeAll(keysToRemove);
-    cache.put('FEED_VERSION_CACHE', JSON.stringify({ etag: newEtag, lastUpdated: now }), FEED_CACHE_TTL_SEC);
+    cache.put('FEED_VERSION_CACHE_' + pfx, JSON.stringify({ etag: newEtag, lastUpdated: now }), FEED_CACHE_TTL_SEC);
   } catch (e) {
     console.warn("Cache invalidation warning:", e);
   }
@@ -104,8 +126,9 @@ function invalidateFeedCache() {
 // ==========================================
 // ROUTING GET & POST
 // ==========================================
-function doGet(e) {
+function doGet(e, runtimeConfig) {
   try {
+    applyRuntimeConfig_(runtimeConfig);
     const params = (e && e.parameter) ? e.parameter : {};
     const action = params.action ? String(params.action).trim() : '';
     if (action === 'getFeed') {
@@ -136,9 +159,10 @@ function doGet(e) {
   }
 }
 
-function doPost(e) {
+function doPost(e, runtimeConfig) {
   const lock = LockService.getScriptLock();
   try {
+    applyRuntimeConfig_(runtimeConfig);
     if (!e || !e.postData || !e.postData.contents) {
       return createJsonResponse({ status: "Error", message: "No post data received" });
     }
@@ -275,7 +299,7 @@ function formatLockoutDurationServer(ms) {
 function handleLogin(accessCode, deviceId) {
   const props = PropertiesService.getScriptProperties();
   const safeDeviceId = String(deviceId || 'UNKNOWN_DEVICE').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'UNKNOWN_DEVICE';
-  const propKey = 'LOGIN_GUARD_' + safeDeviceId;
+  const propKey = 'LOGIN_GUARD_' + getCachePrefix_() + '_' + safeDeviceId;
   const now = Date.now();
 
   let guardState = { fails: 0, lockUntil: 0 };
@@ -370,14 +394,19 @@ function handleLogin(accessCode, deviceId) {
 // ==========================================
 // 1B. FUNGSI PENGATURAN DROPDOWN DINAMIS (MASTER_SETTINGS)
 // ==========================================
-function getMasterSettings() {
+function getMasterSettings(targetSpreadsheetId) {
+  const ssId = targetSpreadsheetId || getReadSpreadsheetId();
+  const isCustomTarget = Boolean(targetSpreadsheetId && targetSpreadsheetId !== getReadSpreadsheetId());
+  const cacheKey = 'SETTINGS_CACHE_' + getCachePrefix_();
   const cache = CacheService.getScriptCache();
-  try {
-    const cachedRaw = cache.get('SETTINGS_CACHE');
-    if (cachedRaw) return JSON.parse(cachedRaw);
-  } catch (e) { }
+  if (!isCustomTarget) {
+    try {
+      const cachedRaw = cache.get(cacheKey);
+      if (cachedRaw) return JSON.parse(cachedRaw);
+    } catch (e) { }
+  }
 
-  const ss = SpreadsheetApp.openById(getReadSpreadsheetId());
+  const ss = SpreadsheetApp.openById(ssId);
   let sheet = ss.getSheetByName('Master_Settings');
 
   const defaultSettings = {
@@ -451,9 +480,11 @@ function getMasterSettings() {
     supportWhatsapp: SUPPORT_WHATSAPP_NUMBER,
     projectStartDate: PROJECT_START_DATE
   };
-  try {
-    cache.put('SETTINGS_CACHE', JSON.stringify(resultSettings), 600);
-  } catch (e) { }
+  if (!isCustomTarget) {
+    try {
+      cache.put(cacheKey, JSON.stringify(resultSettings), 600);
+    } catch (e) { }
+  }
   return resultSettings;
 }
 
@@ -724,21 +755,24 @@ function processAndSaveImage(base64Data, mimeType, fileNamePrefix) {
 
 function loadAllFeedRowsCached(forceRefresh) {
   const versionInfo = getFeedVersionInfo();
+  const pfx = getCachePrefix_();
+  const metaKey = 'FEED_CACHE_META_' + pfx;
+  const chunkPrefix = 'FEED_CHUNK_' + pfx + '_';
   const cache = CacheService.getScriptCache();
 
   if (!forceRefresh) {
     try {
-      const metaRaw = cache.get('FEED_CACHE_META');
+      const metaRaw = cache.get(metaKey);
       if (metaRaw) {
         const meta = JSON.parse(metaRaw);
         if (meta && meta.etag === versionInfo.etag && meta.count > 0) {
           const keys = [];
-          for (let i = 0; i < meta.count; i++) keys.push('FEED_CHUNK_' + i);
+          for (let i = 0; i < meta.count; i++) keys.push(chunkPrefix + i);
           const chunkMap = cache.getAll(keys);
           let combined = '';
           let complete = true;
           for (let i = 0; i < meta.count; i++) {
-            const part = chunkMap['FEED_CHUNK_' + i];
+            const part = chunkMap[chunkPrefix + i];
             if (part === undefined || part === null) {
               complete = false;
               break;
@@ -788,9 +822,9 @@ function loadAllFeedRowsCached(forceRefresh) {
     const totalChunks = Math.ceil(serialized.length / FEED_CACHE_CHUNK_SIZE) || 1;
     const toStore = {};
     for (let i = 0; i < totalChunks; i++) {
-      toStore['FEED_CHUNK_' + i] = serialized.slice(i * FEED_CACHE_CHUNK_SIZE, (i + 1) * FEED_CACHE_CHUNK_SIZE);
+      toStore[chunkPrefix + i] = serialized.slice(i * FEED_CACHE_CHUNK_SIZE, (i + 1) * FEED_CACHE_CHUNK_SIZE);
     }
-    toStore['FEED_CACHE_META'] = JSON.stringify({ etag: versionInfo.etag, count: totalChunks });
+    toStore[metaKey] = JSON.stringify({ etag: versionInfo.etag, count: totalChunks });
     cache.putAll(toStore, getEffectiveFeedCacheTtl());
   } catch (writeCacheErr) {
     console.warn("Cache write skipped:", writeCacheErr);
@@ -1063,8 +1097,9 @@ function authorizePermissions() {
 // ==========================================
 // 7. INISIALISASI & VERIFIKASI STRUKTUR DATABASE
 // ==========================================
-function setupDatabaseStructure() {
-  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+function setupDatabaseStructure(targetSpreadsheetId) {
+  const ssId = targetSpreadsheetId || SPREADSHEET_ID;
+  const ss = SpreadsheetApp.openById(ssId);
 
   // 1. Pastikan sheet 'user' eksis
   let userSheet = ss.getSheetByName('user');
@@ -1076,7 +1111,7 @@ function setupDatabaseStructure() {
   }
 
   // 2. Pastikan sheet 'Master_Settings' eksis & terisi default
-  getMasterSettings();
+  getMasterSettings(ssId);
 
   // 3. Pastikan sheet 'Data_Observations' eksis dengan header baku terbaru
   let obsSheet = ss.getSheetByName('Data_Observations');
