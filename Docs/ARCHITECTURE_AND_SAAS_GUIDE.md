@@ -143,3 +143,19 @@ Dokumen ini merangkum seluruh arsitektur, alur bisnis, struktur kode, endpoint A
 * **Cloudflare Free:** 100.000 Worker request/hari, 1.000 KV write/hari, Static Assets unlimited.
 * **Cloudflare Workers Paid (\$5/bulan):** 10 juta Worker request/bulan & 1 juta KV write/bulan.
 * **Optimasi jika trafik Mode Gratis membesar:** (1) Perpanjang interval polling di `public/tracker.html` dari `15s` ke `45–60s`, (2) Cache pembacaan `tenant:<client_id>` di Edge Cache, atau (3) Arahkan read/write Mode Gratis langsung ke URL GAS masing-masing dari browser (hanya `login` & `AI` yang melewati Worker).
+
+---
+
+## 7. Panduan Penanganan Kendala (Troubleshooting & Recovery)
+
+| Gejala / Error | Penyebab Umum | Solusi Cepat |
+| :--- | :--- | :--- |
+| **`Requested entity was not found`** atau **`Unable to parse range`** | Tab `user`/`Master_Settings`/`Data_Observations` belum ada, atau endpoint Pro dipanggil untuk tenant Mode Gratis | Untuk Mode Pro, panggil `POST /api/setup-db` (`X-Admin-Key`). Pastikan `tenant.mode === 'gas'` ditangani di cabang GAS. |
+| **`401 Unauthorized`** di `/api/gateway`, `/api/img`, atau `aiAssist` | Token JWT kedaluwarsa (24 jam) atau request dikirim tanpa `Bearer` / `?token=` | Minta user login ulang. Pastikan `parseDriveImg()` di `public/index.html` menambahkan `&token=<JWT>` pada URL `/api/img`. |
+| **Mode Gratis (Library `eObs`) masih baca Spreadsheet lama** | `PropertiesService` di GAS Library membaca properti milik Library, bukan pemanggil | Pastikan pemanggil mengirim `getConfig_()` ke `eObs.doGet(e, getConfig_())` & `eObs.doPost(e, getConfig_())`, lalu *Deploy New Version*. |
+| **`429 Too Many Requests`** saat cek lisensi / daftar / AI | Melebihi batas rate limit IP (`rl:<scope>:<ip>` di `KV_IAPPS`) | Tunggu 10–60 menit hingga TTL key `rl:*` di KV habis, atau hapus key `rl:*` terkait dari Cloudflare KV Dashboard. |
+| **Audit Chain berstatus `TAMPERED`** | Baris `Audit_Ledger` diedit/dihapus manual di Sheet, atau `GENESIS_HASH` terkonversi jadi angka `0` | Cek `failure.seq` & `failure.reason` di panel Audit `/admin`. Pastikan `appendAuditEvent()` selalu memakai `valueInputOption: "RAW"`. |
+| **Tampilan PWA masih memunculkan data/UI lama** | Cache Service Worker (`sw.js`) atau `localStorage` belum terganti | Lakukan hard-refresh (`Ctrl+Shift+R`), atau naikkan versi `APP_SHELL_CACHE` di `public/sw.js` sebelum deploy. |
+| **Perlu memblokir klien yang menunggak / melanggar** | Kill-switch lisensi di `KV_IAPPS` | Ubah `"active": false` pada key `tenant:<client_id>` di `KV_IAPPS` (seluruh akses langsung ditolak `403`). |
+| **Gagal memanggil AI (`400` / `502`)** | Tenant Mode Gratis belum isi API Key, atau API Key Gemini/Groq/OpenAI tidak valid/limit | Cek atau perbarui **AI Provider & API Key** di `/admin` → Tab **Kelola Project** (otomatis terenkripsi AES-256-GCM). |
+
