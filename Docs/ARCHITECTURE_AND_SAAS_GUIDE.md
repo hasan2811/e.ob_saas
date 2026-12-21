@@ -4,7 +4,25 @@ Dokumen ini merangkum seluruh arsitektur, alur bisnis, struktur kode, endpoint A
 
 ---
 
-## 1. Pemisahan 3 Layanan Cloudflare (Wajib Dijaga)
+* **Storefront & Payment:** `hsse.tech` (Astro + D1 + Lynk.id) — repo `hasan2811/hssetech`
+* **e-Obs SaaS App:** `app.hsse.tech` (Worker `eobs-saas`) — repo **`hasan2811/e.ob_saas.git`**
+* **Klien Pertama (Legacy):** `cgk5.site` (Worker `e-obs`) — **jangan disentuh**
+
+---
+
+## 1A. Dua Mode Workspace (Freemium SaaS)
+
+1. **Mode Gratis — BYO Google Apps Script (`< 50 User`):**
+   * User men-deploy Web App GAS di **akun Gmail mereka sendiri** (memanggil Library `eObs` Read-Only milik Owner + `runtimeConfig` via `getConfig_()`), sehingga **seluruh kuota eksekusi GAS (~30 *concurrent*) & Drive ditanggung Gmail masing-masing user**.
+   * Pendaftaran lewat `POST /api/provision-free` (`https://app.hsse.tech/admin`) hanya meminta **Nama Project** + **URL Web App GAS (`/exec`)** — tanpa License Key.
+   * Tracker `/<project>/tracker` otomatis berjalan dari 1 URL GAS utama lewat adapter `?action=getFeed` di [src/routes/tracker.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/tracker.js) (atau opsional via Library `eObsTracker` di [tracker.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/tracker.js)).
+2. **Mode Pro — Cloudflare Managed (`50+ User` & Audit SHA-256):**
+   * Aktivasi memakai **License Key** sekali pakai (`EOBS-XXXX-XXXX-XXXX`) dari Lynk.id / `hsse.tech`.
+   * Tanpa setup GAS; seluruh data tersimpan di Drive 5 TB Owner dengan kecepatan penuh Cloudflare Workers, proxy foto privat `/api/img`, Durable Object `TenantAuditSequencer`, dan `Audit_Ledger` HMAC-SHA256.
+
+---
+
+## 1B. Pemisahan 3 Layanan Cloudflare (Wajib Dijaga)
 
 | Layanan | Domain | Worker Name | Akun Cloudflare | Fungsi |
 | :--- | :--- | :--- | :--- | :--- |
@@ -29,6 +47,7 @@ Dokumen ini merangkum seluruh arsitektur, alur bisnis, struktur kode, endpoint A
   * `feed_ver:<client_id>` — ETag & `lastUpdated` untuk *delta sync* `getFeed`.
   * `chain_head:<client_id>` — Jangkar (*anchor*) `seq` & `current_hash` terakhir untuk `Audit_Ledger`.
   * `checkpoint:<client_id>:<YYYY-MM-DD>` — Snapshot jangkar harian dari Cron `23:59 UTC`.
+  * `rl:<scope>:<ip>` — Rate-limit counter per IP (`license_check`, `provision_license`, `provision_free`).
 
 ---
 
@@ -44,15 +63,16 @@ Dokumen ini merangkum seluruh arsitektur, alur bisnis, struktur kode, endpoint A
 * [src/lib/auth.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/lib/auth.js) — Middleware `authenticateRequest()` (validasi Bearer JWT + `tenant.active`).
 * [src/lib/setupDatabase.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/lib/setupDatabase.js) — `ensureSpreadsheetStructure()` membuat 4 tab baku (`user`, `Master_Settings`, `Data_Observations`, `Audit_Ledger`).
 * [src/lib/feed.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/lib/feed.js) — Cache edge terisolasi per `client_id` + *summary projection*.
+* [src/lib/rateLimit.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/lib/rateLimit.js) — Rate limiter berbasis IP (`CF-Connecting-IP`) di KV untuk proteksi brute-force lisensi & spam pendaftaran gratis.
 * [src/lib/auditLedger.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/lib/auditLedger.js) — Algoritma HMAC-SHA256 chain (`valueInputOption: "RAW"`), `verifyTenantAuditChain()`, dan `verifyDrivePhotoIntegrity()`.
 * [src/do/auditSequencer.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/do/auditSequencer.js) — Durable Object `TenantAuditSequencer` (antrean *single-threaded* per `client_id` untuk mencegah *race condition* / *forking*).
-* [src/routes/login.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/login.js) — `POST /api/login` (plus `isAdmin` claim jika jabatan mengandung `"Admin"`).
-* [src/routes/gateway.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/gateway.js) — `GET /api/gateway` (`getSettings`, `getFeed`, `getDetail`).
-* [src/routes/gatewayWrite.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/gatewayWrite.js) — `POST /api/gateway` (`newReport`, `editReport`, `updateReport`, `sendReminder`, `deleteReport`) + pencatatan otomatis ke `Audit_Ledger`.
-* [src/routes/img.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/img.js) — `GET /api/img?id=<FILE_ID>` (proxy gambar privat Drive, cache 24 jam, lolos firewall Wi-Fi kantor).
-* [src/routes/provision.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/provision.js) — `POST /api/admin/invites` (batch 1–100 lisensi), `GET /api/admin/invites`, `GET /api/invites/check`, & `POST /api/provision`.
+* [src/routes/login.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/login.js) — `POST /api/login` (mendukung Mode Pro Sheets & Mode Gratis GAS + `isAdmin` claim).
+* [src/routes/gateway.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/gateway.js) — `GET /api/gateway` (`getSettings`, `getFeed`, `getDetail`, Mode Pro & Mode Gratis).
+* [src/routes/gatewayWrite.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/gatewayWrite.js) — `POST /api/gateway` (`newReport`, `editReport`, `updateReport`, `sendReminder`, `deleteReport`) dengan identitas pelaku dikunci dari `claims.name` JWT + pencatatan otomatis ke `Audit_Ledger`.
+* [src/routes/img.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/img.js) — `GET /api/img?id=<FILE_ID>&token=<JWT>` (proxy gambar privat Drive terautentikasi JWT, cache 24 jam, lolos firewall Wi-Fi kantor).
+* [src/routes/provision.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/provision.js) — `POST /api/admin/invites` (batch 1–100 lisensi), `GET /api/admin/invites`, `GET /api/invites/check` (rate-limited), `POST /api/provision` (Pro, rate-limited), & `POST /api/provision-free` (Gratis BYO GAS, rate-limited).
 * [src/routes/tenantAdmin.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/tenantAdmin.js) — `GET /api/tenant-admin/overview`, `POST /api/tenant-admin/users`, `POST /api/tenant-admin/settings` (khusus JWT `isAdmin: true`).
-* [src/routes/tracker.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/tracker.js) — `GET /api/tracker` multi-tenant (`?client=<client_id>`).
+* [src/routes/tracker.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/tracker.js) — `GET /api/tracker` multi-tenant (`?client=<client_id>`, mendukung Mode Pro & adapter `?action=getFeed` Mode Gratis).
 * [src/routes/audit.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/audit.js) — `GET /api/audit/verify`, `GET /api/audit/verify-photo`, `GET /api/audit/checkpoints`, & `runDailyAuditCheckpoints()`.
 * [src/routes/tenantPwa.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/tenantPwa.js) — Routing `/<client_id>` & `/<client_id>/manifest.webmanifest` dinamis per project.
 
@@ -94,9 +114,10 @@ Dokumen ini merangkum seluruh arsitektur, alur bisnis, struktur kode, endpoint A
 * `GOOGLE_CLIENT_ID`
 * `GOOGLE_CLIENT_SECRET`
 * `GOOGLE_REFRESH_TOKEN`
-* `JWT_SECRET` (juga menjadi default `X-Admin-Key` bila `ADMIN_SECRET` tidak diset terpisah)
+* `JWT_SECRET` (penandatangan sesi JWT user lapangan)
+* `ADMIN_SECRET` (kunci khusus Owner untuk `/license-gen`, `/api/admin/invites`, `/api/setup-db` — terpisah dari `JWT_SECRET`)
 * `AUDIT_SECRET_KEY` (kunci HMAC-SHA256 untuk `Audit_Ledger`)
-* `GROQ_API_KEY` (untuk AI HSE Assist)
+* `GROQ_API_KEY` (untuk AI HSE Assist — terkunci JWT di produksi)
 
 ### Perintah Penting
 * **Testing Lokal:**

@@ -1,50 +1,73 @@
-# Panduan Hosting & Deploy di Cloudflare Workers — e.Obs
+# Rencana & Panduan Deploy Produksi — e-Obs SaaS (`app.hsse.tech`)
 
-Panduan lengkap untuk men-deploy aplikasi **e.Obs (HSE Observations Mobile App)** ke **Cloudflare Workers** (melayani aset statis `./public` sekaligus API Gateway `/api/gateway` melalui `src/index.js`).
+Panduan resmi untuk men-deploy dan memverifikasi aplikasi **e-Obs SaaS** (`Worker: eobs-saas`, domain **`app.hsse.tech`**) di akun Cloudflare `hsse.tech` (`2aa58bf9...`).
 
-> **Catatan**: Repository ini sudah dikonfigurasi dengan [`wrangler.jsonc`](./wrangler.jsonc), [`src/index.js`](./src/index.js), dan [`public/`](./public), sehingga langsung siap di-deploy oleh `npx wrangler deploy` sekaligus tetap kompatibel penuh dengan **Netlify** (`netlify.toml` + `netlify/functions/gateway.js`).
-
----
-
-## 1. Prasyarat
-1. **Google Apps Script (`code.js` & `appsscript.json`)** sudah di-deploy sebagai **Web App** (`Execute as: Me`, `Who has access: Anyone`).
-2. Kode terbaru sudah di-push ke GitHub (`git push -u origin main`).
-3. Anda memiliki akun [Cloudflare](https://dash.cloudflare.com) yang terhubung ke GitHub.
+> **Peringatan Penting:** Jangan pernah mengubah `"name"` di `wrangler.jsonc` menjadi `"e-obs"` (milik klien pertama `cgk5.site`) atau `"hsse-tech"` (milik storefront Astro `hsse.tech`). Worker ini harus tetap bernama **`eobs-saas`**.
 
 ---
 
-## 2. Langkah Deploy di Cloudflare Workers
-
-1. Login ke [dash.cloudflare.com](https://dash.cloudflare.com).
-2. Di menu kiri, pilih **Workers & Pages > Create > Import a repository (Git)**, lalu pilih **`semonpungkot-hsse/e-Obs`**.
-3. Pengaturan build otomatis membaca [`wrangler.jsonc`](./wrangler.jsonc):
-   - **Project name**: `e-obs`
-   - **Deploy command**: `npx wrangler deploy`
-   - **Static assets**: `./public`
-   - **Worker entrypoint**: `src/index.js`
-4. Buka **Settings > Variables and Secrets** (atau bagian **Environment variables** saat setup), lalu tambahkan variabel berikut:
-   - `GAS_PRIMARY_URL`: URL Web App GAS utama (Read/Write dengan `LockService`).
-   - `GAS_NODES`: Daftar URL Web App GAS dipisahkan koma untuk Load Balancing `GET`. Jika baru punya 1 akun GAS, isi sama dengan `GAS_PRIMARY_URL`.
-   - `GROQ_API_KEY`: API key Groq Anda untuk fitur **AI HSE Assist** *(disarankan bertipe **Secret**)*.
-   - `TRACKER_GAS_URL` *(opsional)*: URL Web App GAS khusus untuk dashboard **Tracker** (`/api/tracker`). Jika kosong, otomatis menggunakan `GAS_PRIMARY_URL`.
-   *(Catatan: [`wrangler.jsonc`](./wrangler.jsonc) sudah menyertakan `"keep_vars": true` agar variabel/secret di Dashboard tidak terhapus saat `git push`.)*
-5. Klik **Deploy** (atau **Retry build** jika Worker sudah dibuat sebelumnya). Build akan selesai dalam ±30 detik dan aplikasi langsung aktif!
+## 1. Prasyarat Infrastruktur
+1. **Cloudflare KV (`KV_IAPPS`)**: Sudah dibuat di akun `2aa58bf9...` dengan ID `fc9a4969b00f42f9a55dd169a86f4f4c` (terpasang di `wrangler.jsonc`).
+2. **Durable Object & Cron**: `TenantAuditSequencer` (`new_sqlite_classes`) & Cron `59 23 * * *` sudah terkonfigurasi di `wrangler.jsonc`.
+3. **Google Cloud OAuth2**: Sheets API & Drive API aktif, OAuth Consent berstatus **In Production**, dengan `GOOGLE_REFRESH_TOKEN` permanen.
+4. **7 Production Secrets**:
+   * `GOOGLE_CLIENT_ID`
+   * `GOOGLE_CLIENT_SECRET`
+   * `GOOGLE_REFRESH_TOKEN`
+   * `JWT_SECRET` (min. 32 karakter acak)
+   * `ADMIN_SECRET` (kunci khusus Owner untuk `/license-gen` & `/api/admin/invites`, terpisah dari `JWT_SECRET`)
+   * `AUDIT_SECRET_KEY` (kunci HMAC-SHA256 untuk `Audit_Ledger`)
+   * `GROQ_API_KEY` (untuk AI HSE Assist)
 
 ---
 
-## 3. Cara Update & Custom Domain
+## 2. Langkah Deploy (CLI Wrangler)
 
-- **Auto-Deploy**: Setiap `git push` ke branch `main`, Cloudflare otomatis men-deploy versi baru.
-- **Jika mengubah Variables / Secrets**: Tambahkan atau ubah di **Settings > Variables and Secrets**, lalu klik **Retry build / Deploy** agar Worker memuat nilai terbaru.
-- **Custom Domain**: Di tab **Settings > Domains & Routes**, Anda bisa menautkan domain perusahaan (mis. `obs.perusahaananda.com`) secara gratis dengan SSL otomatis.
+### A. Pastikan Login ke Akun Cloudflare yang Benar
+```powershell
+npx wrangler whoami
+```
+Pastikan akun aktif adalah pemilik domain `hsse.tech` (`2aa58bf9...`). Jika belum:
+```powershell
+npx wrangler logout
+npx wrangler login
+```
+
+### B. Upload / Update Secrets (Jika Ada Secret Baru)
+```powershell
+npx wrangler secret put ADMIN_SECRET
+# atau upload sekaligus dari file JSON sementara:
+npx wrangler secret bulk secrets.json
+```
+
+### C. Deploy Worker & Static Assets
+```powershell
+npx wrangler deploy
+```
+
+### D. Custom Domain
+* Pastikan `app.hsse.tech` terpasang pada **Workers & Pages → `eobs-saas` → Settings → Domains & Routes**.
 
 ---
 
-## 4. Perbandingan Singkat: Cloudflare Workers vs Netlify
+## 3. Checklist Verifikasi Kesiapan Produksi (Post-Deploy)
 
-| Fitur | Cloudflare Workers | Netlify |
-| :--- | :--- | :--- |
-| **Bandwidth Gratis** | **Unlimited** (untuk static assets & worker) | 100 GB / bulan |
-| **Limit Request Gratis** | **100.000 request / hari** (~3 juta / bulan) | 125.000 request / bulan |
-| **Edge Cache (`caches.default`)** | Sangat cepat di jaringan Edge global Cloudflare | Sangat baik (`s-maxage` CDN Netlify) |
-| **Setup `.env` dari GitHub** | Input di Dashboard (**Variables and Secrets**) | Otomatis deteksi `.env.example` (*Paste a .env file*) |
+Jalankan perintah berikut setelah deploy untuk memastikan aplikasi siap digunakan publik:
+
+1. **Halaman Portal & Generator (`200 OK`):**
+   * `GET https://app.hsse.tech/admin` → `200`
+   * `GET https://app.hsse.tech/license-gen` → `200`
+2. **Keamanan Endpoint (`401 Unauthorized` tanpa JWT):**
+   * `POST https://app.hsse.tech/api/gateway` (`{"action":"aiAssist","data":{"description":"test"}}`) → `401`
+   * `GET https://app.hsse.tech/api/img?id=1234567890abcdef` → `401`
+3. **Alur End-to-End Tenant:**
+   * **Mode Gratis (`< 50 User`):** Daftar via `/admin` → tempel URL `/exec` GAS → cek `/<client_id>` & `/<client_id>/tracker`.
+   * **Mode Pro (`50+ User`):** Generate lisensi di `/license-gen` (pakai `ADMIN_SECRET`) → aktivasi di `/admin` → login & buat observasi + foto → cek **Run Full Audit Verification** (`VERIFIED_INTACT`).
+4. **Layanan Tetangga Tetap Aman:**
+   * `https://hsse.tech/` → `200` (Astro Storefront)
+   * `https://cgk5.site/` → tetap berjalan normal di Worker `e-obs`.
+
+---
+
+## 4. Rencana Rollback Cepat
+Jika suatu rilis bermasalah, buka **Cloudflare Dashboard → Workers & Pages → `eobs-saas` → Deployments**, lalu klik **Rollback** ke *Version ID* sebelumnya (aktif dalam < 5 detik tanpa memengaruhi KV maupun Google Sheets/Drive).

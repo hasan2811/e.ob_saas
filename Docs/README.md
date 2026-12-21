@@ -1,106 +1,61 @@
-# e.Obs | HSE Observations Mobile App
+# e.Obs SaaS (`app.hsse.tech`) — HSE Observations & Audit Chain
 
-Aplikasi pelaporan dan pemantauan observasi K3 (**Health, Safety & Environment**) berbasis mobile-first PWA yang dirancang untuk kerja lapangan dengan koneksi tidak stabil. Menggunakan **IndexedDB Stale-While-Revalidate**, **Netlify Edge Cache & Load Balancer**, **Google Apps Script + Google Sheets**, serta **AI HSE Assist (Groq)**.
+Platform SaaS **Health, Safety & Environment (HSE)** *mobile-first PWA* untuk pelaporan observasi lapangan (UA/UC & Positive), tindak lanjut CAPA, analitik *real-time*, serta integritas data tingkat audit berbasis **HMAC-SHA256 Cryptography Chain**.
+
+> Dokumentasi teknis lengkap & arsitektur SaaS tersedia di [ARCHITECTURE_AND_SAAS_GUIDE.md](./ARCHITECTURE_AND_SAAS_GUIDE.md) dan panduan deploy di [DEPLOY_CLOUDFLARE.md](./DEPLOY_CLOUDFLARE.md).
 
 ---
 
-## Fitur Utama
+## Dua Mode Workspace
 
-1. **Arsitektur Caching 5-Lapis & Zero-Latency**:
-   - **IndexedDB SWR (`eobs_swr_db`)**: Render instan `< 20 ms` saat aplikasi dibuka, lalu sinkronisasi di latar belakang.
-   - **Delta Sync (`?etag=...`)**: Backend mengecek versi di `PropertiesService` dan membalas `not_modified` (`< 1 KB`) tanpa membaca Spreadsheet jika data belum berubah.
-   - **Netlify Edge Cache**: Header `Cache-Control: public, max-age=0, s-maxage=30, stale-while-revalidate=300` pada `/api/gateway`.
-   - **GAS Multi-Tier Cache (`CacheService` + Chunking)**: Data dipecah `< 100 KB` per key (`FEED_CHUNK_0..N`) dan otomatis di-invalidate pada setiap `doPost`.
-   - **Service Worker (`sw.js`)**: App Shell precaching agar tetap terbuka saat sinyal lemah/offline.
-
-2. **Cursor Pagination & Infinite Scroll**:
-   - Backend membaca dari baris terbaru dengan `?cursor=OBS_ID&limit=25` dan proyeksi ringkas (`?fields=summary`).
-   - Frontend merender bertahap per 25 kartu via `IntersectionObserver`, serta melakukan *lazy-fetch* (`?action=getDetail&id=...`) saat detail observasi dibuka.
-
-3. **Load Balancer Google Apps Script & Cache Settings**:
-   - **Write Split**: Semua `POST` dikirim ke `GAS_PRIMARY_URL` (dilindungi `LockService`).
-   - **Read Split & Failover**: Semua `GET` didistribusikan Round-Robin ke `GAS_NODES` dengan *automatic failover* jika node sibuk/timeout.
-   - `Master_Settings` di-cache di `CacheService` (`SETTINGS_CACHE`) selama 10 menit, dan `appsscript.json` memakai timezone `Asia/Makassar` (WITA / UTC+8).
-   - URL GAS dan API key tersembunyi sepenuhnya di server (tidak ada di `index.html`).
-
-4. **Installable Mobile PWA & Native UX**:
-   - **PWA Siap Install**: Lengkap dengan `manifest.webmanifest`, ikon (`icons/icon-192.png`, `icon-512.png`, `apple-touch-icon.png`, `icon.svg`), dan tombol **Install App** (`beforeinstallprompt`).
-   - **Splash Screen + Early Preload**: Animasi **HSSE Technology** menyamarkan proses preload `IndexedDB` dan *warm-up* GAS di latar belakang sejak `DOMContentLoaded`.
-   - **Offline Outbox & Auto-Sync**: Laporan baru dan *follow-up action* yang dibuat saat offline otomatis masuk antrean `outbox` IndexedDB dan terkirim saat koneksi kembali.
-   - **Native Feel**: Bottom Navigation Bar (**All Obs** | **`+`** | **Tracker**), Pull-to-Refresh, *haptic feedback* (`navigator.vibrate`), banner mode offline, serta tombol **Support WhatsApp** di halaman login (nomor WA diatur terpusat lewat `SUPPORT_WHATSAPP_NUMBER` di `code.js`).
-   - **Live Analytics Tracker (`public/tracker.html` & `tracker.js`)**: Dapat diakses dari tombol kanan Bottom Bar (**Tracker**, header tunggal), menampilkan KPI **Negative** (`Total UA + UC`), dan di-preload secara *deferred* di latar belakang setelah `index.html` siap agar tidak memperlambat loading awal.
-
-5. **Form Observasi Cerdas & AI HSE Assist**:
-   - **Urutan Form Terstruktur**: `Contractor` -> `Location` -> `Date & Time` (otomatis *current timestamp* dengan toggle `Custom`) -> `Observation Detail` -> `Type of Finding` -> `Type of Hazard`.
-   - **Filter `Assign To` per Company**: Dropdown PIC otomatis hanya menampilkan user dari company/contractor yang dipilih.
-   - **AI HSE Assist (Groq)**: Memperbaiki tata bahasa & typo teks observasi (`refinedDescription`) sekaligus mengisi otomatis *Type of Finding*, *Type of Hazard*, *Severity*, dan *Recommendation Action* layaknya Senior HSE Expert.
-   - **Skala Warna Severity & Tanggal**: Badge severity pada detail memakai skala warna (`Minor` kuning, `Major` orange, `Serious` merah, `Positive Observation` hijau). Kartu menampilkan waktu relatif (`Just now`, `5m`, `2h`) untuk `< 24 jam`, dan format pendek (`27 Nov 26`) untuk `>= 1 hari`.
+1. **Mode Gratis — BYO Google Apps Script (`< 50 User`):**
+   * User men-deploy Web App GAS di akun Gmail sendiri (memakai Library `eObs` / `code.js`), sehingga **100% gratis** dan memakai kuota eksekusi & Drive milik Gmail user masing-masing.
+   * Cukup daftar dengan **Nama Project** + **1 URL Web App GAS (`/exec`)** di `https://app.hsse.tech/admin` — langsung mendapat link PWA (`/<project>`) dan Tracker (`/<project>/tracker`).
+2. **Mode Pro — Cloudflare Managed (`50+ User` & Audit SHA-256):**
+   * Aktivasi dengan **License Key** (`EOBS-XXXX-XXXX-XXXX`) dari `hsse.tech` / Lynk.id.
+   * Tanpa setup GAS, penyimpanan terpusat di Google Drive 5 TB Owner, proxy gambar privat `/api/img`, serta **Audit_Ledger HMAC-SHA256** dengan Durable Object anti-*race condition*.
 
 ---
 
 ## Struktur Proyek
 
 ```text
-e.Obs/
-├── index.html                        # Frontend PWA (UI, IndexedDB SWR + Outbox, Splash Preload, AI Assist)
-├── manifest.webmanifest              # Web App Manifest untuk Install PWA di Android & iOS
-├── icons/                            # Ikon PWA (icon.svg, icon-192.png, icon-512.png, apple-touch-icon.png)
-├── sw.js                             # Service Worker (App Shell, Manifest, Icons & CDN Caching)
-├── code.js                           # Google Apps Script Backend Utama (API, CacheService Chunking, Settings Cache)
-├── tracker.js                        # Google Apps Script Backend untuk Tracker Live Analytics (?action=list)
-├── appsscript.json                   # Konfigurasi Manifest Apps Script (TimeZone Asia/Makassar)
-├── netlify.toml                      # Konfigurasi Redirect /api/* & Cache Headers
-├── netlify/
-│   └── functions/
-│       └── gateway.js                # Netlify Function: Load Balancer, Edge Proxy & Groq AI Gateway
-├── functions/
-│   └── api/
-│       ├── gateway.js                # Cloudflare Pages Function: Load Balancer, Edge Cache & Groq AI
-│       └── data.js                   # Alias route /api/data untuk Cloudflare Pages
-├── dev-server.js                     # Server lokal zero-dependency untuk development
-├── .env.example                      # Template environment variables
-├── .gitignore                        # Mengecualikan .env dan folder build/cache
-├── DEPLOY_NETLIFY.md                 # Panduan lengkap hosting & deploy di Netlify
-├── DEPLOY_CLOUDFLARE.md              # Panduan lengkap hosting & deploy di Cloudflare Pages
-├── PRD.md                            # Product Requirements Document & Blueprint Sistem
-└── AI_RULES_AND_SKILLS.md            # Pedoman Rules, Kontrak API & Playbook untuk AI Assistant
+e.Obs - SAAS/
+├── public/
+│   ├── index.html                    # PWA Aplikasi Lapangan (IndexedDB SWR, Outbox, AI Assist)
+│   ├── admin.html                    # Portal Get Started (Mode Gratis / Pro) & Kelola Project + Audit
+│   ├── license-gen.html              # Generator License Key massal khusus Owner (Lynk.id)
+│   ├── tracker.html                  # Live Analytics Tracker Dashboard (/?client=... / /<slug>/tracker)
+│   ├── manifest.webmanifest          # Manifest default (di-override dinamis per project)
+│   ├── sw.js                         # Service Worker (App Shell v10)
+│   └── icons/                        # Ikon PWA
+├── src/
+│   ├── index.js                      # Entrypoint Cloudflare Worker, Router & Cron Trigger
+│   ├── do/
+│   │   └── auditSequencer.js         # Durable Object single-threaded sequencer Audit_Ledger
+│   ├── lib/
+│   │   ├── auditLedger.js            # HMAC-SHA256 Chain, KV Anchor & Verifier
+│   │   ├── auth.js                   # JWT Bearer Middleware & Tenant Active Guard
+│   │   ├── driveClient.js            # Upload Multipart Drive + Photo SHA-256
+│   │   ├── feed.js                   # Edge Cache terisolasi per client_id & Summary Projection
+│   │   ├── googleClient.js           # OAuth2 Refresh Token Manager & Sheets API v4
+│   │   ├── http.js                   # JSON & CORS Helpers
+│   │   ├── jwt.js                    # Web Crypto HMAC-SHA256 Sign/Verify
+│   │   ├── rateLimit.js              # KV IP Rate Limiter (Anti Brute-Force & Anti Spam)
+│   │   ├── setupDatabase.js          # Auto-setup 4 tab Google Sheets (termasuk Audit_Ledger)
+│   │   └── tenant.js                 # Tenant Registry & Master_Settings Cache
+│   └── routes/
+│       ├── audit.js                  # /api/audit/verify, verify-photo, checkpoints & Cron
+│       ├── gateway.js                # GET /api/gateway (Pro & Mode Gratis GAS)
+│       ├── gatewayWrite.js           # POST /api/gateway (Pro & Mode Gratis GAS)
+│       ├── img.js                    # GET /api/img (Authenticated Drive Image Proxy)
+│       ├── login.js                  # POST /api/login (Pro & Mode Gratis GAS)
+│       ├── provision.js              # /api/admin/invites, /api/invites/check, /api/provision(-free)
+│       ├── tenantAdmin.js            # /api/tenant-admin/* (Kelola User & Master Settings)
+│       ├── tenantPwa.js              # Dynamic /<client_id> & /<client_id>/manifest.webmanifest
+│       └── tracker.js                # GET /api/tracker (Pro & Adapter ?action=getFeed)
+├── code.js                           # Google Apps Script Library `eObs` (Mode Gratis / Legacy)
+├── tracker.js                        # Google Apps Script Library `eObsTracker` (Opsional)
+├── wrangler.jsonc                    # Konfigurasi Worker `eobs-saas`, KV, Durable Object & Cron
+└── Docs/                             # Dokumentasi Arsitektur, PRD, & Panduan Deploy
 ```
-
----
-
-## Menjalankan di Lokal (Development)
-
-1. Salin `.env.example` menjadi `.env` lalu isi nilainya:
-   ```powershell
-   Copy-Item .env.example .env
-   ```
-   Isi `GAS_PRIMARY_URL`, `GAS_NODES`, dan `GROQ_API_KEY` di `.env`.
-2. Jalankan server lokal:
-   ```powershell
-   node dev-server.js
-   ```
-3. Buka browser dan akses `http://localhost:8888`.
-   *(Jangan membuka `index.html` langsung via `file://`, karena `/api/gateway` membutuhkan HTTP server).*
-
----
-
-## Deploy ke Produksi
-
-### 1. Google Apps Script (`code.js`)
-1. Buka project Google Apps Script Anda, tempel isi `code.js` dan `appsscript.json`.
-2. Jalankan fungsi `setupDatabaseStructure()` sekali untuk memastikan tab `user`, `Master_Settings`, dan `Data_Observations` tersedia.
-3. Klik **Deploy > New deployment** (atau **Manage deployments > Edit > New version**) sebagai **Web App** (`Execute as: Me`, `Who has access: Anyone`).
-4. Salin URL Web App. *(Opsional: buat 1–2 deployment tambahan di akun Google lain untuk `GAS_NODES` Read Load Balancing).*
-
-### 2. Hosting Frontend & API Gateway (Pilih Salah Satu)
-- **[DEPLOY_NETLIFY.md](./DEPLOY_NETLIFY.md)** — Panduan lengkap deploy di **Netlify** (`netlify/functions/gateway.js`).
-- **[DEPLOY_CLOUDFLARE.md](./DEPLOY_CLOUDFLARE.md)** — Panduan lengkap deploy di **Cloudflare Workers** (`src/index.js` + `wrangler.jsonc`).
-
----
-
-## Dokumentasi Tambahan
-
-- **[PRD.md](./PRD.md)** — Spesifikasi lengkap produk, arsitektur caching, state-machine, dan skema Google Sheets.
-- **[AI_RULES_AND_SKILLS.md](./AI_RULES_AND_SKILLS.md)** — Aturan teknis, kontrak API `/api/gateway`, dan panduan pengembangan lanjutan.
-- **[DEPLOY_NETLIFY.md](./DEPLOY_NETLIFY.md)** — Panduan hosting di Netlify.
-- **[DEPLOY_CLOUDFLARE.md](./DEPLOY_CLOUDFLARE.md)** — Panduan hosting di Cloudflare Workers.
