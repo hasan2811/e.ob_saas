@@ -12,6 +12,7 @@ import { handleGatewayPost } from './routes/gatewayWrite.js';
 import { handleImageProxy } from './routes/img.js';
 import {
     handleProvisionTenant,
+    handleProvisionFreeGas,
     handleCreateInvite,
     handleListInvites,
     handleCheckInvite
@@ -406,6 +407,13 @@ export default {
                 return jsonResponse({ status: 'Error', message: 'Method not allowed' }, 405);
             }
             return handleProvisionTenant(request, env);
+        }
+        if (url.pathname === '/api/provision-free') {
+            if (request.method === 'OPTIONS') return handleOptions();
+            if (request.method !== 'POST') {
+                return jsonResponse({ status: 'Error', message: 'Method not allowed' }, 405);
+            }
+            return handleProvisionFreeGas(request, env);
         }
         if (url.pathname === '/api/img') {
             if (request.method === 'OPTIONS') return handleOptions();

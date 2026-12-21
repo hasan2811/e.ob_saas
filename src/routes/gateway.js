@@ -22,6 +22,22 @@ export async function handleGatewayGet(request, env, ctx) {
         params.get('nocache') === '1';
 
     try {
+        if (tenant.mode === 'gas' && tenant.gasUrl) {
+            const targetUrl = new URL(tenant.gasUrl);
+            for (const [k, v] of params.entries()) {
+                if (v !== undefined && v !== null && v !== '') {
+                    targetUrl.searchParams.set(k, String(v));
+                }
+            }
+            const gasResp = await fetch(targetUrl.toString(), { method: 'GET', redirect: 'follow' });
+            const text = await gasResp.text();
+            return jsonResponse(text, gasResp.ok ? 200 : 502, {
+                'Cache-Control': 'private, no-store',
+                'X-Tenant-Id': tenant.client_id,
+                'X-Tenant-Mode': 'gas'
+            });
+        }
+
         if (action === 'getSettings') {
             const settings = await getMasterSettingsForTenant(env, tenant, forceRefresh);
             return jsonResponse({ status: 'Success', settings }, 200, {

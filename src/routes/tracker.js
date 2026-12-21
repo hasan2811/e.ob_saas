@@ -45,6 +45,21 @@ export async function handleTrackerRequest(request, env, ctx) {
         params.get('force') === '1';
 
     try {
+        if (tenant.mode === 'gas' && (tenant.trackerGasUrl || tenant.gasUrl)) {
+            const targetUrl = new URL(tenant.trackerGasUrl || tenant.gasUrl);
+            for (const [k, v] of params.entries()) {
+                if (k !== 'client' && k !== 'client_id' && v !== '') {
+                    targetUrl.searchParams.set(k, String(v));
+                }
+            }
+            const gasResp = await fetch(targetUrl.toString(), { method: 'GET', redirect: 'follow' });
+            const text = await gasResp.text();
+            return jsonResponse(text, gasResp.ok ? 200 : 502, {
+                'Cache-Control': 'private, no-store',
+                'X-Tenant-Mode': 'gas'
+            });
+        }
+
         const { rows, fromCache } = await loadTenantFeedRows(env, tenant, bypassCache, ctx);
         const todayStr = formatYmdUtc(new Date());
 

@@ -331,3 +331,85 @@ export async function handleProvisionTenant(request, env) {
         }, 502, { 'Cache-Control': 'no-store' });
     }
 }
+
+/**
+ * Handles POST /api/provision-free for Free Tier (BYO Google Apps Script URL, < 50 users).
+ * No license key required; validates that the URL is a live GAS Web App endpoint.
+ */
+export async function handleProvisionFreeGas(request, env) {
+    let body = {};
+    try {
+        body = JSON.parse((await request.text()) || '{}');
+    } catch {
+        return jsonResponse({ status: 'Error', message: 'JSON body tidak valid.' }, 400, { 'Cache-Control': 'no-store' });
+    }
+
+    const projectName = String(body.projectName || '').trim();
+    const clientId = slugifyClientId(body.client_id || projectName);
+    if (!clientId) {
+        return jsonResponse({ status: 'Error', message: 'Nama Project / Workspace ID wajib diisi.' }, 400, { 'Cache-Control': 'no-store' });
+    }
+
+    const gasUrl = String(body.gasUrl || '').trim();
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/i.test(gasUrl)) {
+        return jsonResponse({
+            status: 'Error',
+            message: 'URL GAS tidak valid. Harus berformat https://script.google.com/macros/s/.../exec'
+        }, 400, { 'Cache-Control': 'no-store' });
+    }
+
+    const trackerGasUrl = String(body.trackerGasUrl || '').trim();
+    if (trackerGasUrl && !/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/i.test(trackerGasUrl)) {
+        return jsonResponse({
+            status: 'Error',
+            message: 'URL Tracker GAS tidak valid. Harus berformat https://script.google.com/macros/s/.../exec'
+        }, 400, { 'Cache-Control': 'no-store' });
+    }
+
+    const existingTenant = await env.KV_IAPPS.get(`tenant:${clientId}`);
+    if (existingTenant) {
+        return jsonResponse({
+            status: 'Error',
+            message: `Workspace ID '${clientId}' sudah dipakai. Silakan gunakan nama project lain.`
+        }, 409, { 'Cache-Control': 'no-store' });
+    }
+
+    // Verify the GAS Web App is reachable and responds with JSON
+    try {
+        const probe = await fetch(`${gasUrl}?action=getSettings`, { method: 'GET', redirect: 'follow' });
+        const text = await probe.text();
+        if (!probe.ok || (!text.trim().startsWith('{') && !text.trim().startsWith('['))) {
+            return jsonResponse({
+                status: 'Error',
+                message: 'URL GAS belum merespons JSON. Pastikan sudah Deploy Web App dengan akses "Anyone".'
+            }, 400, { 'Cache-Control': 'no-store' });
+        }
+    } catch (err) {
+        return jsonResponse({
+            status: 'Error',
+            message: 'Gagal menghubungi URL GAS: ' + (err.message || err)
+        }, 502, { 'Cache-Control': 'no-store' });
+    }
+
+    const displayTitle = projectName || clientId;
+    const tenantRecord = {
+        client_id: clientId,
+        companyName: displayTitle,
+        mode: 'gas',
+        gasUrl,
+        trackerGasUrl: trackerGasUrl || gasUrl,
+        active: true,
+        tier: 'free',
+        createdAt: new Date().toISOString()
+    };
+
+    await env.KV_IAPPS.put(`tenant:${clientId}`, JSON.stringify(tenantRecord));
+
+    const origin = new URL(request.url).origin;
+    return jsonResponse({
+        status: 'Success',
+        tenant: tenantRecord,
+        appUrl: `${origin}/${encodeURIComponent(clientId)}`,
+        trackerUrl: `${origin}/${encodeURIComponent(clientId)}/tracker`
+    }, 200, { 'Cache-Control': 'no-store' });
+}

@@ -81,6 +81,49 @@ export async function handleLoginRequest(body, env, fallbackClientId = '') {
     const accessCode = String(body.code || body.password || '').trim();
     const username = String(body.username || '').trim().toLowerCase();
 
+    if (tenant.mode === 'gas' && tenant.gasUrl) {
+        try {
+            const gasResp = await fetch(tenant.gasUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                redirect: 'follow',
+                body: JSON.stringify({
+                    action: 'login',
+                    code: accessCode,
+                    deviceId: safeDeviceId
+                })
+            });
+            const gasData = await gasResp.json();
+            if (gasData && gasData.status === 'Success' && gasData.user) {
+                const isAdmin = /admin|owner/i.test(String(gasData.user.jabatan || ''));
+                const token = await signJwt(
+                    {
+                        client_id: tenant.client_id,
+                        name: gasData.user.name,
+                        jabatan: gasData.user.jabatan || '',
+                        company: gasData.user.company || '',
+                        isAdmin,
+                        mode: 'gas'
+                    },
+                    env.JWT_SECRET,
+                    86400
+                );
+                return jsonResponse({
+                    ...gasData,
+                    token,
+                    client_id: tenant.client_id,
+                    user: { ...gasData.user, isAdmin }
+                }, 200, { 'Cache-Control': 'no-store' });
+            }
+            return jsonResponse(gasData || { status: 'Error', message: 'Login gagal.' }, gasData && gasData.status === 'Locked' ? 429 : 401, { 'Cache-Control': 'no-store' });
+        } catch (err) {
+            return jsonResponse({
+                status: 'Error',
+                message: 'Gagal menghubungi Google Apps Script: ' + (err.message || err)
+            }, 502, { 'Cache-Control': 'no-store' });
+        }
+    }
+
     let allRows;
     try {
         allRows = await loadTenantUsers(env, tenant);

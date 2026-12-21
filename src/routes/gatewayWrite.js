@@ -474,6 +474,21 @@ export async function handleGatewayPost(request, parsedBody, env) {
     const reqData = parsedBody.data || {};
 
     try {
+        if (tenant.mode === 'gas' && tenant.gasUrl) {
+            const gasResp = await fetch(tenant.gasUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                redirect: 'follow',
+                body: JSON.stringify(parsedBody)
+            });
+            const text = await gasResp.text();
+            return jsonResponse(text, gasResp.ok ? 200 : 502, {
+                'Cache-Control': 'no-store',
+                'X-Tenant-Id': tenant.client_id,
+                'X-Tenant-Mode': 'gas'
+            });
+        }
+
         if (action === 'newReport') return await handleNewReport(env, tenant, reqData);
         if (action === 'editReport') return await handleEditReport(env, tenant, reqData);
         if (action === 'updateReport') return await handleUpdateReport(env, tenant, reqData);

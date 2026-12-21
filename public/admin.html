@@ -52,12 +52,89 @@
         <!-- Alert Banner -->
         <div id="alertBox" class="hidden mb-5 px-4 py-3 rounded-2xl text-sm font-medium border"></div>
 
-        <!-- TAB 1: CREATE PROJECT -->
-        <div id="panelCreate" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6">
-            <h2 class="text-base font-bold text-slate-900 mb-1">Inisialisasi Workspace Project</h2>
-            <p class="text-xs text-slate-500 mb-5">Sistem akan otomatis membuat folder Drive, Spreadsheet database terpisah, dan link akses khusus tim Anda.</p>
+        <!-- TAB 1: CREATE PROJECT (GET STARTED WIZARD) -->
+        <div id="panelCreate" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-5">
+            <div>
+                <span class="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full mb-2">
+                    <i class="fa-solid fa-sparkles"></i> Get Started
+                </span>
+                <h2 class="text-lg font-bold text-slate-900">Pilih Mode Workspace Project Anda</h2>
+                <p class="text-xs text-slate-500 mt-0.5">Sesuaikan dengan ukuran tim lapangan Anda. Keduanya langsung mendapat link PWA &amp; Tracker sendiri.</p>
+            </div>
 
-            <form id="createProjectForm" onsubmit="submitCreateProject(event)" class="space-y-4">
+            <!-- Step 1: Mobile-Friendly Mode Cards -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button type="button" id="modeCardFree" onclick="selectProvisionMode('free')"
+                    class="text-left p-4 rounded-2xl border-2 border-emerald-500 bg-emerald-50/50 transition active:scale-[0.99] cursor-pointer">
+                    <div class="flex items-center justify-between gap-2 mb-1.5">
+                        <span class="text-sm font-extrabold text-slate-900">Mode Gratis (BYO GAS)</span>
+                        <span class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-600 text-white">Full Gratis</span>
+                    </div>
+                    <p class="text-xs text-slate-600 leading-relaxed mb-2">
+                        Hubungkan URL Web App Google Apps Script Anda sendiri. Database 100% di Google Drive Anda.
+                    </p>
+                    <div class="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                        <span class="px-2 py-0.5 rounded-md bg-white border border-emerald-200 text-emerald-800">&lt; 50 User</span>
+                        <span class="px-2 py-0.5 rounded-md bg-white border border-emerald-200 text-emerald-800">Tanpa License Key</span>
+                    </div>
+                </button>
+
+                <button type="button" id="modeCardPro" onclick="selectProvisionMode('pro')"
+                    class="text-left p-4 rounded-2xl border-2 border-slate-200 bg-white hover:border-slate-300 transition active:scale-[0.99] cursor-pointer">
+                    <div class="flex items-center justify-between gap-2 mb-1.5">
+                        <span class="text-sm font-extrabold text-slate-900">Mode Pro (Cloudflare)</span>
+                        <span class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-slate-900 text-white">50+ User</span>
+                    </div>
+                    <p class="text-xs text-slate-600 leading-relaxed mb-2">
+                        Tanpa setup GAS, kecepatan tinggi, penyimpanan 5 TB, &amp; Audit Chain SHA-256 anti-manipulasi.
+                    </p>
+                    <div class="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                        <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">50+ / Unlimited User</span>
+                        <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">Pakai License Key</span>
+                    </div>
+                </button>
+            </div>
+
+            <!-- FORM A: FREE MODE (BYO GAS) -->
+            <form id="freeProjectForm" onsubmit="submitCreateFreeProject(event)" class="space-y-4">
+                <div class="p-3.5 rounded-2xl bg-sky-50 border border-sky-200 text-xs text-sky-900 leading-relaxed">
+                    <div class="font-bold flex items-center gap-1.5 mb-1">
+                        <i class="fa-solid fa-circle-info text-sky-600"></i>
+                        <span>Info Kuota &amp; Rekomendasi Mode Gratis</span>
+                    </div>
+                    <p>
+                        Mode ini mengacu langsung pada limit Google Apps Script pribadi Anda (<strong>maks. ~30 eksekusi bersamaan</strong>).
+                        Sangat nyaman dan <strong>100% gratis untuk tim di bawah 50 user</strong>. Jika tim Anda di atas 50 user atau butuh Audit SHA-256, pilih <strong>Mode Pro (Cloudflare)</strong>.
+                    </p>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1.5">Nama Project / Perusahaan <span class="text-rose-500">*</span></label>
+                    <input type="text" id="freeProjectName" required placeholder="Contoh: Proyek Gedung A"
+                        class="w-full min-h-[48px] px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1.5">URL Web App Google Apps Script <span class="text-rose-500">*</span></label>
+                    <input type="url" id="freeGasUrl" required placeholder="https://script.google.com/macros/s/.../exec"
+                        class="w-full min-h-[48px] px-4 py-3 rounded-xl border border-slate-200 text-xs sm:text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    <p class="mt-1 text-[11px] text-slate-500">Pastikan Web App GAS sudah di-deploy dengan akses <strong>Anyone</strong>.</p>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1.5">URL Tracker GAS (Opsional)</label>
+                    <input type="url" id="freeTrackerGasUrl" placeholder="Kosongkan jika sama atau pakai 1 URL GAS"
+                        class="w-full min-h-[48px] px-4 py-3 rounded-xl border border-slate-200 text-xs sm:text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                </div>
+
+                <button type="submit" id="btnCreateFreeProject"
+                    class="w-full min-h-[50px] py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-sm shadow-sm transition flex items-center justify-center gap-2 cursor-pointer">
+                    <i class="fa-solid fa-bolt"></i> <span>Aktifkan Workspace Gratis Sekarang</span>
+                </button>
+            </form>
+
+            <!-- FORM B: PRO MODE (CLOUDFLARE MANAGED) -->
+            <form id="createProjectForm" onsubmit="submitCreateProject(event)" class="hidden space-y-4">
                 <div class="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-emerald-50 via-teal-50/60 to-white border-2 border-emerald-300/80 shadow-xs">
                     <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
                         <label class="inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-900 uppercase tracking-wider">
@@ -140,14 +217,15 @@
                 <div class="text-xs text-slate-700 space-y-1.5">
                     <div><strong>Workspace ID:</strong> <code id="resClientId" class="bg-white px-2 py-0.5 rounded border border-emerald-200 font-bold"></code></div>
                     <div><strong>Link Tim Lapangan:</strong> <a id="resAppUrl" href="#" target="_blank" class="text-emerald-700 underline font-semibold break-all"></a></div>
-                    <div><strong>Google Spreadsheet:</strong> <a id="resSheetUrl" href="#" target="_blank" class="text-emerald-700 underline font-semibold break-all">Buka Spreadsheet</a></div>
+                    <div><strong>Link Tracker Dashboard:</strong> <a id="resTrackerUrl" href="#" target="_blank" class="text-emerald-700 underline font-semibold break-all"></a></div>
+                    <div id="resSheetRow"><strong>Google Spreadsheet:</strong> <a id="resSheetUrl" href="#" target="_blank" class="text-emerald-700 underline font-semibold break-all">Buka Spreadsheet</a></div>
                     <div id="resShareNote" class="text-slate-600"></div>
                 </div>
                 <div class="pt-2 flex flex-wrap gap-2">
-                    <button type="button" onclick="goToManageCreated()" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 cursor-pointer">
+                    <button type="button" id="btnResManage" onclick="goToManageCreated()" class="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 cursor-pointer">
                         Kelola User & Master Data
                     </button>
-                    <a id="resOpenAppBtn" href="#" target="_blank" class="px-4 py-2 rounded-xl bg-white text-emerald-700 border border-emerald-300 text-xs font-bold hover:bg-emerald-100">
+                    <a id="resOpenAppBtn" href="#" target="_blank" class="min-h-[42px] px-4 py-2 rounded-xl bg-white text-emerald-700 border border-emerald-300 text-xs font-bold hover:bg-emerald-100 inline-flex items-center">
                         Buka Aplikasi Lapangan
                     </a>
                 </div>
@@ -415,6 +493,61 @@
             }
         }
 
+        function selectProvisionMode(mode) {
+            const isFree = mode === 'free';
+            document.getElementById('freeProjectForm').classList.toggle('hidden', !isFree);
+            document.getElementById('createProjectForm').classList.toggle('hidden', isFree);
+            document.getElementById('provisionResult').classList.add('hidden');
+            document.getElementById('alertBox').classList.add('hidden');
+
+            document.getElementById('modeCardFree').className = isFree
+                ? 'text-left p-4 rounded-2xl border-2 border-emerald-500 bg-emerald-50/50 transition active:scale-[0.99] cursor-pointer'
+                : 'text-left p-4 rounded-2xl border-2 border-slate-200 bg-white hover:border-slate-300 transition active:scale-[0.99] cursor-pointer';
+            document.getElementById('modeCardPro').className = !isFree
+                ? 'text-left p-4 rounded-2xl border-2 border-emerald-500 bg-emerald-50/50 transition active:scale-[0.99] cursor-pointer'
+                : 'text-left p-4 rounded-2xl border-2 border-slate-200 bg-white hover:border-slate-300 transition active:scale-[0.99] cursor-pointer';
+        }
+
+        async function submitCreateFreeProject(e) {
+            e.preventDefault();
+            const btn = document.getElementById('btnCreateFreeProject');
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> <span>Menguji Koneksi GAS...</span>';
+            try {
+                const resp = await fetch('/api/provision-free', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        projectName: document.getElementById('freeProjectName').value.trim(),
+                        gasUrl: document.getElementById('freeGasUrl').value.trim(),
+                        trackerGasUrl: document.getElementById('freeTrackerGasUrl').value.trim()
+                    })
+                });
+                const res = await resp.json();
+                if (res.status !== 'Success') {
+                    showAlert(res.message || 'Gagal mengaktifkan workspace gratis.', 'error');
+                    return;
+                }
+                lastCreated = null;
+                document.getElementById('resClientId').textContent = res.tenant.client_id;
+                document.getElementById('resAppUrl').textContent = res.appUrl;
+                document.getElementById('resAppUrl').href = res.appUrl;
+                document.getElementById('resTrackerUrl').textContent = res.trackerUrl;
+                document.getElementById('resTrackerUrl').href = res.trackerUrl;
+                document.getElementById('resOpenAppBtn').href = res.appUrl;
+                document.getElementById('resSheetRow').classList.add('hidden');
+                document.getElementById('btnResManage').classList.add('hidden');
+                document.getElementById('resShareNote').textContent = 'Mode Gratis aktif (BYO Google Apps Script). Gunakan link di atas untuk login & install PWA.';
+                document.getElementById('provisionResult').classList.remove('hidden');
+                showAlert('Workspace Gratis berhasil diaktifkan & langsung live!', 'success');
+            } catch (err) {
+                showAlert('Koneksi gagal: ' + err.message, 'error');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fa-solid fa-bolt"></i> <span>Aktifkan Workspace Gratis Sekarang</span>';
+            }
+        }
+
         async function submitCreateProject(e) {
             e.preventDefault();
             const btn = document.getElementById('btnCreateProject');
@@ -446,7 +579,11 @@
                 document.getElementById('resClientId').textContent = res.tenant.client_id;
                 document.getElementById('resAppUrl').textContent = res.appUrl;
                 document.getElementById('resAppUrl').href = res.appUrl;
+                document.getElementById('resTrackerUrl').textContent = res.trackerUrl || `${location.origin}/${res.tenant.client_id}/tracker`;
+                document.getElementById('resTrackerUrl').href = res.trackerUrl || `/${res.tenant.client_id}/tracker`;
                 document.getElementById('resOpenAppBtn').href = res.appUrl;
+                document.getElementById('resSheetRow').classList.remove('hidden');
+                document.getElementById('btnResManage').classList.remove('hidden');
                 document.getElementById('resSheetUrl').href = res.spreadsheetUrl;
                 document.getElementById('resShareNote').textContent = res.share && res.share.shared
                     ? `Spreadsheet sudah dibagikan ke ${res.share.email} sebagai Editor.`
