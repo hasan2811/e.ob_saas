@@ -118,13 +118,7 @@
                     <label class="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1.5">URL Web App Google Apps Script <span class="text-rose-500">*</span></label>
                     <input type="url" id="freeGasUrl" required placeholder="https://script.google.com/macros/s/.../exec"
                         class="w-full min-h-[48px] px-4 py-3 rounded-xl border border-slate-200 text-xs sm:text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500">
-                    <p class="mt-1 text-[11px] text-slate-500">Pastikan Web App GAS sudah di-deploy dengan akses <strong>Anyone</strong>.</p>
-                </div>
-
-                <div>
-                    <label class="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1.5">URL Tracker GAS (Opsional)</label>
-                    <input type="url" id="freeTrackerGasUrl" placeholder="Kosongkan jika sama atau pakai 1 URL GAS"
-                        class="w-full min-h-[48px] px-4 py-3 rounded-xl border border-slate-200 text-xs sm:text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    <p class="mt-1 text-[11px] text-slate-500">Pastikan Web App GAS sudah di-deploy dengan akses <strong>Anyone</strong>. Tracker otomatis aktif dari URL ini.</p>
                 </div>
 
                 <button type="submit" id="btnCreateFreeProject"
@@ -519,8 +513,7 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         projectName: document.getElementById('freeProjectName').value.trim(),
-                        gasUrl: document.getElementById('freeGasUrl').value.trim(),
-                        trackerGasUrl: document.getElementById('freeTrackerGasUrl').value.trim()
+                        gasUrl: document.getElementById('freeGasUrl').value.trim()
                     })
                 });
                 const res = await resp.json();
