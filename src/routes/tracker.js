@@ -46,7 +46,38 @@ export async function handleTrackerRequest(request, env, ctx) {
 
     try {
         if (tenant.mode === 'gas' && (tenant.trackerGasUrl || tenant.gasUrl)) {
-            const targetUrl = new URL(tenant.trackerGasUrl || tenant.gasUrl);
+            const useMainGasFallback = !tenant.trackerGasUrl || tenant.trackerGasUrl === tenant.gasUrl;
+            if (useMainGasFallback) {
+                const feedUrl = new URL(tenant.gasUrl);
+                feedUrl.searchParams.set('action', 'getFeed');
+                feedUrl.searchParams.set('fields', 'full');
+                if (bypassCache) feedUrl.searchParams.set('force', '1');
+                const gasResp = await fetch(feedUrl.toString(), { method: 'GET', redirect: 'follow' });
+                const gasJson = await gasResp.json();
+                const rawItems = Array.isArray(gasJson && gasJson.items) ? gasJson.items : [];
+                const todayStr = formatYmdUtc(new Date());
+                const enrichedGas = rawItems.map((item) => {
+                    const statusStr = item.Status || 'Open';
+                    const statusLower = String(statusStr).trim().toLowerCase();
+                    const dueStr = String(item.Due_Date || '').trim().slice(0, 10);
+                    return {
+                        ...item,
+                        Status: statusStr,
+                        isOverdue: Boolean(dueStr && statusLower !== 'closed' && dueStr < todayStr)
+                    };
+                });
+                return jsonResponse({
+                    ok: true,
+                    client_id: tenant.client_id,
+                    companyName: tenant.companyName || tenant.client_id,
+                    count: enrichedGas.length,
+                    cached: Boolean(gasJson && gasJson.fromCache),
+                    data: enrichedGas,
+                    serverTime: new Date().toISOString()
+                }, 200, { 'Cache-Control': 'private, no-store', 'X-Tenant-Mode': 'gas-feed-adapter' });
+            }
+
+            const targetUrl = new URL(tenant.trackerGasUrl);
             for (const [k, v] of params.entries()) {
                 if (k !== 'client' && k !== 'client_id' && v !== '') {
                     targetUrl.searchParams.set(k, String(v));
