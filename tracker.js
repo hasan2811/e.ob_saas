@@ -8,15 +8,29 @@
  * ============================================================================
  */
 
+const _PROPS = PropertiesService.getScriptProperties();
+
 const CONFIG = {
-    // Ganti dengan ID Spreadsheet asli hanya di editor GAS, jangan commit ke GitHub
-    SPREADSHEET_ID: 'YOUR_TRACKER_SPREADSHEET_ID',
-    SHEET_NAME: 'Data_Observations',
+    // Prioritas: runtimeConfig pemanggil Library -> Properti Skrip -> Default
+    SPREADSHEET_ID: _PROPS.getProperty('SPREADSHEET_ID') || 'YOUR_TRACKER_SPREADSHEET_ID',
+    SHEET_NAME: _PROPS.getProperty('SHEET_NAME') || 'Data_Observations',
     SHEET_GID: 1008973007,
-    TIMEZONE: 'Asia/Dubai',
+    TIMEZONE: _PROPS.getProperty('TIMEZONE') || 'Asia/Dubai',
     CACHE_KEY: 'EOBS_DATA_OBSERVATIONS_V1',
     CACHE_TTL_SECONDS: 20
 };
+
+function applyRuntimeConfig_(runtimeConfig) {
+    if (!runtimeConfig || typeof runtimeConfig !== 'object') return;
+    if (runtimeConfig.spreadsheetId) CONFIG.SPREADSHEET_ID = String(runtimeConfig.spreadsheetId).trim();
+    if (runtimeConfig.sheetName) CONFIG.SHEET_NAME = String(runtimeConfig.sheetName).trim();
+    if (runtimeConfig.timezone) CONFIG.TIMEZONE = String(runtimeConfig.timezone).trim();
+}
+
+function getCacheBaseKey_() {
+    const suffix = String(CONFIG.SPREADSHEET_ID || 'default').slice(-16);
+    return CONFIG.CACHE_KEY + '_' + suffix;
+}
 
 const DEFAULT_HEADERS = [
     'Timestamp',
@@ -39,6 +53,9 @@ const DEFAULT_HEADERS = [
  * Helper: Mendapatkan instance Spreadsheet aktif atau berdasarkan ID.
  */
 function getSpreadsheet_() {
+    if (CONFIG.SPREADSHEET_ID && CONFIG.SPREADSHEET_ID !== 'YOUR_TRACKER_SPREADSHEET_ID') {
+        return SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+    }
     try {
         const active = SpreadsheetApp.getActiveSpreadsheet();
         if (active) return active;
@@ -81,7 +98,10 @@ function getOrCreateSheet_() {
 /**
  * Inisialisasi struktur kolom sheet (opsional, jalankan manual 1x bila perlu).
  */
-function setupDatabaseStructure() {
+function setupDatabaseStructure(targetSpreadsheetId) {
+    if (targetSpreadsheetId) {
+        CONFIG.SPREADSHEET_ID = String(targetSpreadsheetId).trim();
+    }
     const sheet = getOrCreateSheet_();
     const lastCol = Math.max(sheet.getLastColumn(), 1);
     const existingHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0].filter(Boolean);
@@ -148,20 +168,21 @@ function getISOWeekNumber_(dateInput) {
  */
 function getAllRecordsWithCache_(bypassCache) {
     const cache = CacheService.getScriptCache();
+    const baseKey = getCacheBaseKey_();
 
     if (!bypassCache) {
         try {
-            const metaRaw = cache.get(CONFIG.CACHE_KEY + '_META');
+            const metaRaw = cache.get(baseKey + '_META');
             if (metaRaw) {
                 const meta = JSON.parse(metaRaw);
                 if (meta && meta.count > 0) {
                     const keys = [];
-                    for (let i = 0; i < meta.count; i++) keys.push(CONFIG.CACHE_KEY + '_CHUNK_' + i);
+                    for (let i = 0; i < meta.count; i++) keys.push(baseKey + '_CHUNK_' + i);
                     const chunkMap = cache.getAll(keys);
                     let combined = '';
                     let complete = true;
                     for (let i = 0; i < meta.count; i++) {
-                        const part = chunkMap[CONFIG.CACHE_KEY + '_CHUNK_' + i];
+                        const part = chunkMap[baseKey + '_CHUNK_' + i];
                         if (part === undefined || part === null) {
                             complete = false;
                             break;
@@ -240,9 +261,9 @@ function getAllRecordsWithCache_(bypassCache) {
         const totalChunks = Math.ceil(serialized.length / CHUNK_SIZE) || 1;
         const toStore = {};
         for (let i = 0; i < totalChunks; i++) {
-            toStore[CONFIG.CACHE_KEY + '_CHUNK_' + i] = serialized.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+            toStore[baseKey + '_CHUNK_' + i] = serialized.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
         }
-        toStore[CONFIG.CACHE_KEY + '_META'] = JSON.stringify({ count: totalChunks });
+        toStore[baseKey + '_META'] = JSON.stringify({ count: totalChunks });
         cache.putAll(toStore, CONFIG.CACHE_TTL_SECONDS);
     } catch (e) {
         // Abaikan jika gagal menulis cache
@@ -257,8 +278,9 @@ function getAllRecordsWithCache_(bypassCache) {
  * Mendukung ?action=list, ?nocache=1, serta parameter filter opsional.
  * ============================================================================
  */
-function doGet(e) {
+function doGet(e, runtimeConfig) {
     try {
+        applyRuntimeConfig_(runtimeConfig);
         const params = (e && e.parameter) ? e.parameter : {};
         const bypassCache = params.nocache === '1' || params.refresh === '1';
         const result = getAllRecordsWithCache_(bypassCache);
