@@ -121,10 +121,20 @@
                     <p class="mt-1 text-[11px] text-slate-500">Pastikan Web App GAS sudah di-deploy dengan akses <strong>Anyone</strong>. Tracker otomatis aktif dari URL ini.</p>
                 </div>
 
-                <div>
-                    <label class="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1.5">Groq API Key Pribadi (Opsional — untuk AI Assist &amp; AI Tracker)</label>
-                    <input type="password" id="freeGroqApiKey" placeholder="gsk_... (dapatkan gratis di console.groq.com)"
-                        class="w-full min-h-[48px] px-4 py-3 rounded-xl border border-slate-200 text-xs sm:text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider">AI Provider &amp; API Key (Opsional — untuk AI Assist &amp; AI Tracker)</label>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <select id="freeAiProvider" class="min-h-[46px] px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                            <option value="gemini">Google Gemini (Gratis - AI Studio)</option>
+                            <option value="groq">Groq (Gratis - gsk_...)</option>
+                            <option value="openai">OpenAI (sk-...)</option>
+                        </select>
+                        <input type="password" id="freeGroqApiKey" placeholder="Tempel API Key (AIza... / gsk_... / sk-...)"
+                            class="sm:col-span-2 min-h-[46px] px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    </div>
+                    <p class="text-[11px] text-slate-500">Bisa pakai Gemini API Key gratis dari <strong>aistudio.google.com</strong> atau Groq API Key dari <strong>console.groq.com</strong>.</p>
                 </div>
 
                 <button type="submit" id="btnCreateFreeProject"
@@ -309,10 +319,17 @@
                         </div>
                         <div class="sm:col-span-3">
                             <div class="flex items-center justify-between mb-1">
-                                <label class="block text-xs font-bold text-slate-600">Groq API Key (BYO Key — Opsional untuk AI Assist &amp; AI Tracker)</label>
+                                <label class="block text-xs font-bold text-slate-600">AI Provider &amp; API Key (BYO Key — Opsional untuk AI Assist &amp; AI Tracker)</label>
                                 <span id="setGroqBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">Default Server</span>
                             </div>
-                            <input type="password" id="setGroqApiKey" placeholder="gsk_... (biarkan kosong jika tidak ingin mengubah)" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-mono">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                <select id="setAiProvider" class="px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold">
+                                    <option value="groq">Groq</option>
+                                    <option value="gemini">Google Gemini (Gratis)</option>
+                                    <option value="openai">OpenAI</option>
+                                </select>
+                                <input type="password" id="setGroqApiKey" placeholder="AIza... / gsk_... / sk-... (kosongkan jika tidak diubah)" class="sm:col-span-2 px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-mono">
+                            </div>
                         </div>
                     </div>
 
@@ -527,7 +544,8 @@
                     body: JSON.stringify({
                         projectName: document.getElementById('freeProjectName').value.trim(),
                         gasUrl: document.getElementById('freeGasUrl').value.trim(),
-                        groqApiKey: document.getElementById('freeGroqApiKey').value.trim()
+                        aiProvider: document.getElementById('freeAiProvider').value,
+                        aiApiKey: document.getElementById('freeGroqApiKey').value.trim()
                     })
                 });
                 const res = await resp.json();
@@ -666,10 +684,12 @@
             document.getElementById('setCompanyName').value = res.tenant.companyName || '';
             document.getElementById('setStartDate').value = res.tenant.projectStartDate || '';
             document.getElementById('setWhatsapp').value = res.tenant.supportWhatsapp || '';
+            const aiProvEl = document.getElementById('setAiProvider');
+            if (aiProvEl && res.tenant.aiProvider) aiProvEl.value = res.tenant.aiProvider;
             const groqBadge = document.getElementById('setGroqBadge');
             if (groqBadge) {
-                groqBadge.textContent = res.tenant.hasGroqApiKey ? 'BYO Groq Key Aktif' : 'Default Server';
-                groqBadge.className = res.tenant.hasGroqApiKey
+                groqBadge.textContent = res.tenant.hasAiApiKey ? `BYO ${String(res.tenant.aiProvider || 'AI').toUpperCase()} Aktif` : 'Default Server';
+                groqBadge.className = res.tenant.hasAiApiKey
                     ? 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800'
                     : 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600';
             }
@@ -787,17 +807,19 @@
             let severities = ['Minor', 'Major', 'Serious', 'Positive Observation'];
             try { severities = JSON.parse(document.getElementById('setSeverities').value || '[]'); } catch { }
             const groqInputVal = document.getElementById('setGroqApiKey') ? document.getElementById('setGroqApiKey').value.trim() : '';
+            const aiProviderVal = document.getElementById('setAiProvider') ? document.getElementById('setAiProvider').value : 'groq';
             const settingsBody = {
                 companyName: document.getElementById('setCompanyName').value.trim(),
                 projectStartDate: document.getElementById('setStartDate').value,
                 supportWhatsapp: document.getElementById('setWhatsapp').value.trim(),
+                aiProvider: aiProviderVal,
                 contractors: adminSettingsLists.contractors,
                 locations: adminSettingsLists.locations,
                 hazardTypes: adminSettingsLists.hazardTypes,
                 findingTypes: adminSettingsLists.findingTypes,
                 severities
             };
-            if (groqInputVal) settingsBody.groqApiKey = groqInputVal;
+            if (groqInputVal) settingsBody.aiApiKey = groqInputVal;
             try {
                 const resp = await fetch('/api/tenant-admin/settings', {
                     method: 'POST',

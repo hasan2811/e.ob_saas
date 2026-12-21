@@ -2,6 +2,7 @@ import { jsonResponse } from '../lib/http.js';
 import { googleFetch, updateSheetValues } from '../lib/googleClient.js';
 import { ensureSpreadsheetStructure } from '../lib/setupDatabase.js';
 import { checkRateLimit } from '../lib/rateLimit.js';
+import { inferAiProvider } from '../lib/aiClient.js';
 
 function slugifyClientId(raw) {
     return String(raw || '')
@@ -405,13 +406,8 @@ export async function handleProvisionFreeGas(request, env) {
     }
 
     const displayTitle = projectName || clientId;
-    const groqApiKey = String(body.groqApiKey || '').trim();
-    if (groqApiKey && !groqApiKey.startsWith('gsk_')) {
-        return jsonResponse({
-            status: 'Error',
-            message: 'Format Groq API Key tidak valid (harus diawali gsk_).'
-        }, 400, { 'Cache-Control': 'no-store' });
-    }
+    const aiApiKey = String(body.aiApiKey || body.groqApiKey || '').trim();
+    const aiProvider = inferAiProvider(body.aiProvider, aiApiKey);
 
     const tenantRecord = {
         client_id: clientId,
@@ -419,7 +415,8 @@ export async function handleProvisionFreeGas(request, env) {
         mode: 'gas',
         gasUrl,
         trackerGasUrl: trackerGasUrl || gasUrl,
-        groqApiKey,
+        aiProvider,
+        aiApiKey,
         active: true,
         tier: 'free',
         createdAt: new Date().toISOString()

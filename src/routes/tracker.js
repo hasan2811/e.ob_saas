@@ -3,6 +3,7 @@ import { getTenant } from '../lib/tenant.js';
 import { verifyJwt } from '../lib/jwt.js';
 import { loadTenantFeedRows } from '../lib/feed.js';
 import { checkRateLimit } from '../lib/rateLimit.js';
+import { resolveTenantAiConfig, callAiJson } from '../lib/aiClient.js';
 
 function formatYmdUtc(dateObj) {
     const y = dateObj.getUTCFullYear();
@@ -196,11 +197,11 @@ export async function handleTrackerAiAnalysis(request, env) {
         return jsonResponse({ ok: false, error }, status, { 'Cache-Control': 'no-store' });
     }
 
-    const groqKey = String(tenant.groqApiKey || (tenant.tier !== 'free' ? env.GROQ_API_KEY : '') || '').trim();
-    if (!groqKey) {
+    const aiCfg = resolveTenantAiConfig(tenant, env.GROQ_API_KEY);
+    if (!aiCfg.apiKey) {
         return jsonResponse({
             ok: false,
-            error: 'Groq API Key belum diatur untuk project ini. Pada Mode Gratis, masukkan Groq API Key Anda saat pendaftaran.'
+            error: 'AI API Key (Groq / Gemini / OpenAI) belum diatur untuk project ini. Pada Mode Gratis, masukkan API Key pribadi Anda saat pendaftaran.'
         }, 400, { 'Cache-Control': 'no-store' });
     }
 
@@ -224,38 +225,20 @@ export async function handleTrackerAiAnalysis(request, env) {
     const userPrompt = `Project: ${tenant.companyName || tenant.client_id}\nData Ringkasan Tracker:\n${JSON.stringify(summary)}`;
 
     try {
-        const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${groqKey}`
-            },
-            body: JSON.stringify({
-                model: 'openai/gpt-oss-120b',
-                temperature: 0.25,
-                max_tokens: 800,
-                response_format: { type: 'json_object' },
-                messages: [
-                    { role: 'system', content: systemPrompt },
-                    { role: 'user', content: userPrompt }
-                ]
-            })
+        const parsed = await callAiJson({
+            provider: aiCfg.provider,
+            apiKey: aiCfg.apiKey,
+            systemPrompt,
+            userPrompt,
+            temperature: 0.25,
+            maxTokens: 800,
+            timeoutMs: 22000
         });
-
-        const data = await resp.json();
-        if (!resp.ok) {
-            return jsonResponse({
-                ok: false,
-                error: (data && data.error && data.error.message) || `Groq API HTTP ${resp.status}`
-            }, resp.status || 502, { 'Cache-Control': 'no-store' });
-        }
-
-        const content = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-        const parsed = JSON.parse(content || '{}');
 
         return jsonResponse({
             ok: true,
-            usedByoKey: Boolean(tenant.groqApiKey),
+            provider: aiCfg.provider,
+            usedByoKey: aiCfg.isByo,
             analysis: {
                 executiveSummary: String(parsed.executiveSummary || '').trim(),
                 trendAnalysis: String(parsed.trendAnalysis || '').trim(),
@@ -269,7 +252,7 @@ export async function handleTrackerAiAnalysis(request, env) {
     } catch (err) {
         return jsonResponse({
             ok: false,
-            error: 'Gagal menghubungi Groq AI: ' + (err.message || err)
+            error: `Gagal menghubungi AI (${aiCfg.provider}): ` + (err.message || err)
         }, 502, { 'Cache-Control': 'no-store' });
     }
 }

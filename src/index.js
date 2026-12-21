@@ -6,6 +6,7 @@
 import { jsonResponse, handleOptions } from './lib/http.js';
 import { getTenant } from './lib/tenant.js';
 import { authenticateRequest } from './lib/auth.js';
+import { resolveTenantAiConfig, callAiJson } from './lib/aiClient.js';
 import { ensureSpreadsheetStructure } from './lib/setupDatabase.js';
 import { handleLoginRequest } from './routes/login.js';
 import { handleGatewayGet } from './routes/gateway.js';
@@ -88,10 +89,11 @@ function isGasQuotaError(text) {
 }
 
 
-async function handleGroqAiAssist(payload, env) {
-    const apiKey = String(env.GROQ_API_KEY || '').trim();
+async function handleGroqAiAssist(payload, env, aiOverride = null) {
+    const provider = (aiOverride && aiOverride.provider) || 'groq';
+    const apiKey = String((aiOverride && aiOverride.apiKey) || env.GROQ_API_KEY || '').trim();
     if (!apiKey) {
-        return jsonResponse({ status: 'Error', message: 'GROQ_API_KEY belum dikonfigurasi di Cloudflare environment.' }, 500, { 'Cache-Control': 'no-store' });
+        return jsonResponse({ status: 'Error', message: 'AI API Key belum dikonfigurasi untuk project ini.' }, 400, { 'Cache-Control': 'no-store' });
     }
 
     const description = String(payload.description || '').trim();
@@ -130,35 +132,15 @@ async function handleGroqAiAssist(payload, env) {
     ].filter(Boolean).join('\n');
 
     try {
-        const resp = await fetchWithTimeout(
-            'https://api.groq.com/openai/v1/chat/completions',
-            {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${apiKey}`
-                },
-                body: JSON.stringify({
-                    model: 'openai/gpt-oss-120b',
-                    temperature: 0.2,
-                    max_tokens: 600,
-                    response_format: { type: 'json_object' },
-                    messages: [
-                        { role: 'system', content: systemPrompt },
-                        { role: 'user', content: userPrompt }
-                    ]
-                })
-            },
-            20000
-        );
-
-        const data = await resp.json();
-        if (!resp.ok) {
-            return jsonResponse({ status: 'Error', message: (data && data.error && data.error.message) || 'Groq API error' }, resp.status || 502, { 'Cache-Control': 'no-store' });
-        }
-
-        const content = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-        const parsed = JSON.parse(content || '{}');
+        const parsed = await callAiJson({
+            provider,
+            apiKey,
+            systemPrompt,
+            userPrompt,
+            temperature: 0.2,
+            maxTokens: 600,
+            timeoutMs: 20000
+        });
 
         return jsonResponse({
             status: 'Success',
@@ -171,7 +153,7 @@ async function handleGroqAiAssist(payload, env) {
             }
         }, 200, { 'Cache-Control': 'no-store' });
     } catch (err) {
-        return jsonResponse({ status: 'Error', message: 'Gagal menghubungi Groq AI: ' + (err.message || err) }, 502, { 'Cache-Control': 'no-store' });
+        return jsonResponse({ status: 'Error', message: `Gagal menghubungi AI (${provider}): ` + (err.message || err) }, 502, { 'Cache-Control': 'no-store' });
     }
 }
 
@@ -191,17 +173,15 @@ async function handleApiGateway(request, env, ctx) {
         } catch (e) { }
 
         if (parsedBody && parsedBody.action === 'aiAssist') {
-            let effectiveEnv = env;
+            let aiOverride = null;
             if (!env.GAS_PRIMARY_URL) {
                 const auth = await authenticateRequest(request, env);
                 if (auth.error) {
                     return jsonResponse({ status: 'Error', message: auth.error }, auth.status, { 'Cache-Control': 'no-store' });
                 }
-                const tenantKey = String(auth.tenant.groqApiKey || '').trim();
-                const fallbackKey = auth.tenant.tier !== 'free' ? env.GROQ_API_KEY : '';
-                effectiveEnv = { ...env, GROQ_API_KEY: tenantKey || fallbackKey };
+                aiOverride = resolveTenantAiConfig(auth.tenant, env.GROQ_API_KEY);
             }
-            return await handleGroqAiAssist(parsedBody.data || parsedBody, effectiveEnv);
+            return await handleGroqAiAssist(parsedBody.data || parsedBody, env, aiOverride);
         }
 
         if (parsedBody && parsedBody.action === 'login' && (parsedBody.client_id || headerClientId)) {
