@@ -405,12 +405,21 @@ export async function handleProvisionFreeGas(request, env) {
     }
 
     const displayTitle = projectName || clientId;
+    const groqApiKey = String(body.groqApiKey || '').trim();
+    if (groqApiKey && !groqApiKey.startsWith('gsk_')) {
+        return jsonResponse({
+            status: 'Error',
+            message: 'Format Groq API Key tidak valid (harus diawali gsk_).'
+        }, 400, { 'Cache-Control': 'no-store' });
+    }
+
     const tenantRecord = {
         client_id: clientId,
         companyName: displayTitle,
         mode: 'gas',
         gasUrl,
         trackerGasUrl: trackerGasUrl || gasUrl,
+        groqApiKey,
         active: true,
         tier: 'free',
         createdAt: new Date().toISOString()

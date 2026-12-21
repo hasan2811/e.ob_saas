@@ -23,7 +23,7 @@ import {
     handleTenantAdminSaveUsers,
     handleTenantAdminSaveSettings
 } from './routes/tenantAdmin.js';
-import { handleTrackerRequest } from './routes/tracker.js';
+import { handleTrackerRequest, handleTrackerAiAnalysis } from './routes/tracker.js';
 import {
     handleAuditVerify,
     handleAuditVerifyPhoto,
@@ -191,13 +191,17 @@ async function handleApiGateway(request, env, ctx) {
         } catch (e) { }
 
         if (parsedBody && parsedBody.action === 'aiAssist') {
+            let effectiveEnv = env;
             if (!env.GAS_PRIMARY_URL) {
                 const auth = await authenticateRequest(request, env);
                 if (auth.error) {
                     return jsonResponse({ status: 'Error', message: auth.error }, auth.status, { 'Cache-Control': 'no-store' });
                 }
+                const tenantKey = String(auth.tenant.groqApiKey || '').trim();
+                const fallbackKey = auth.tenant.tier !== 'free' ? env.GROQ_API_KEY : '';
+                effectiveEnv = { ...env, GROQ_API_KEY: tenantKey || fallbackKey };
             }
-            return await handleGroqAiAssist(parsedBody.data || parsedBody, env);
+            return await handleGroqAiAssist(parsedBody.data || parsedBody, effectiveEnv);
         }
 
         if (parsedBody && parsedBody.action === 'login' && (parsedBody.client_id || headerClientId)) {
@@ -428,6 +432,13 @@ export default {
                 return jsonResponse({ status: 'Error', message: 'Method not allowed' }, 405);
             }
             return handleImageProxy(request, env, ctx);
+        }
+        if (url.pathname === '/api/tracker-ai') {
+            if (request.method === 'OPTIONS') return handleOptions();
+            if (request.method !== 'POST') {
+                return jsonResponse({ ok: false, error: 'Method not allowed' }, 405);
+            }
+            return handleTrackerAiAnalysis(request, env);
         }
         if (url.pathname === '/api/tracker') {
             if (request.method === 'OPTIONS') return handleOptions();

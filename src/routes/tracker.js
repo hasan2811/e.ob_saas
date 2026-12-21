@@ -2,6 +2,7 @@ import { jsonResponse } from '../lib/http.js';
 import { getTenant } from '../lib/tenant.js';
 import { verifyJwt } from '../lib/jwt.js';
 import { loadTenantFeedRows } from '../lib/feed.js';
+import { checkRateLimit } from '../lib/rateLimit.js';
 
 function formatYmdUtc(dateObj) {
     const y = dateObj.getUTCFullYear();
@@ -151,6 +152,124 @@ export async function handleTrackerRequest(request, env, ctx) {
         return jsonResponse({
             ok: false,
             error: 'Gagal membaca data dashboard: ' + (err.message || err)
+        }, 502, { 'Cache-Control': 'no-store' });
+    }
+}
+
+/**
+ * POST /api/tracker-ai
+ * Analyzes aggregated Tracker statistics via Groq AI using tenant's BYO groqApiKey (or server key for Pro).
+ */
+export async function handleTrackerAiAnalysis(request, env) {
+    const rl = await checkRateLimit(request, env, 'tracker_ai', 15, 3600);
+    if (!rl.allowed) {
+        return jsonResponse({ ok: false, error: rl.message }, 429, { 'Cache-Control': 'no-store' });
+    }
+
+    let body = {};
+    try {
+        body = JSON.parse((await request.text()) || '{}');
+    } catch {
+        return jsonResponse({ ok: false, error: 'JSON body tidak valid.' }, 400, { 'Cache-Control': 'no-store' });
+    }
+
+    const url = new URL(request.url);
+    let clientId = String(
+        body.client_id ||
+        url.searchParams.get('client') ||
+        url.searchParams.get('client_id') ||
+        request.headers.get('X-Client-Id') ||
+        ''
+    ).trim();
+
+    if (!clientId) {
+        const authHeader = request.headers.get('Authorization') || '';
+        const match = authHeader.match(/^Bearer\s+(.+)$/i);
+        if (match) {
+            const claims = await verifyJwt(match[1], env.JWT_SECRET);
+            if (claims && claims.client_id) clientId = claims.client_id;
+        }
+    }
+
+    const { tenant, error, status } = await getTenant(env, clientId);
+    if (error) {
+        return jsonResponse({ ok: false, error }, status, { 'Cache-Control': 'no-store' });
+    }
+
+    const groqKey = String(tenant.groqApiKey || (tenant.tier !== 'free' ? env.GROQ_API_KEY : '') || '').trim();
+    if (!groqKey) {
+        return jsonResponse({
+            ok: false,
+            error: 'Groq API Key belum diatur untuk project ini. Pada Mode Gratis, masukkan Groq API Key Anda saat pendaftaran.'
+        }, 400, { 'Cache-Control': 'no-store' });
+    }
+
+    const summary = body.summary || {};
+    if (!summary || Number(summary.total || 0) === 0) {
+        return jsonResponse({
+            ok: false,
+            error: 'Belum ada data observasi untuk dianalisis.'
+        }, 400, { 'Cache-Control': 'no-store' });
+    }
+
+    const systemPrompt = [
+        'Anda adalah Chief HSSE Advisor & Senior Safety Data Analyst.',
+        'Tugas Anda: menganalisis ringkasan statistik observasi K3/HSE proyek dan menghasilkan JSON valid dengan tepat 4 field:',
+        '1. "executiveSummary": Ringkasan eksekutif kondisi keselamatan proyek dalam 2-3 kalimat padat dan profesional (Bahasa Indonesia).',
+        '2. "trendAnalysis": Analisis pola tren Unsafe vs Positive, tingkat penutupan CAPA (closure rate), dan temuan overdue (2-3 kalimat).',
+        '3. "riskFocus": Area lokasi, kategori bahaya (hazard), dan kontraktor yang paling membutuhkan perhatian segera (2 kalimat).',
+        '4. "recommendations": Array berisi tepat 4 rekomendasi tindakan strategis yang konkret, teknis, dan langsung bisa dieksekusi manajemen/kontraktor.'
+    ].join('\n');
+
+    const userPrompt = `Project: ${tenant.companyName || tenant.client_id}\nData Ringkasan Tracker:\n${JSON.stringify(summary)}`;
+
+    try {
+        const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${groqKey}`
+            },
+            body: JSON.stringify({
+                model: 'openai/gpt-oss-120b',
+                temperature: 0.25,
+                max_tokens: 800,
+                response_format: { type: 'json_object' },
+                messages: [
+                    { role: 'system', content: systemPrompt },
+                    { role: 'user', content: userPrompt }
+                ]
+            })
+        });
+
+        const data = await resp.json();
+        if (!resp.ok) {
+            return jsonResponse({
+                ok: false,
+                error: (data && data.error && data.error.message) || `Groq API HTTP ${resp.status}`
+            }, resp.status || 502, { 'Cache-Control': 'no-store' });
+        }
+
+        const content = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+        const parsed = JSON.parse(content || '{}');
+
+        return jsonResponse({
+            ok: true,
+            usedByoKey: Boolean(tenant.groqApiKey),
+            analysis: {
+                executiveSummary: String(parsed.executiveSummary || '').trim(),
+                trendAnalysis: String(parsed.trendAnalysis || '').trim(),
+                riskFocus: String(parsed.riskFocus || '').trim(),
+                recommendations: Array.isArray(parsed.recommendations)
+                    ? parsed.recommendations.map((r) => String(r || '').trim()).filter(Boolean).slice(0, 5)
+                    : []
+            },
+            generatedAt: new Date().toISOString()
+        }, 200, { 'Cache-Control': 'no-store' });
+    } catch (err) {
+        return jsonResponse({
+            ok: false,
+            error: 'Gagal menghubungi Groq AI: ' + (err.message || err)
         }, 502, { 'Cache-Control': 'no-store' });
     }
 }

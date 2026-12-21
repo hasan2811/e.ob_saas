@@ -46,6 +46,7 @@ export async function handleTenantAdminOverview(request, env) {
                 companyName: tenant.companyName || tenant.client_id,
                 projectStartDate: tenant.projectStartDate || '',
                 supportWhatsapp: tenant.supportWhatsapp || '',
+                hasGroqApiKey: Boolean(tenant.groqApiKey),
                 spreadsheetUrl: `https://docs.google.com/spreadsheets/d/${tenant.spreadsheetId}/edit`
             },
             users,
@@ -137,11 +138,19 @@ export async function handleTenantAdminSaveSettings(request, env) {
         await clearSheetRange(env, tenant.spreadsheetId, 'Master_Settings!A2:E');
         await updateSheetValues(env, tenant.spreadsheetId, `Master_Settings!A2:E${rows.length + 1}`, rows);
 
+        const nextGroqKey = body.groqApiKey !== undefined
+            ? String(body.groqApiKey || '').trim()
+            : (tenant.groqApiKey || '');
+        if (nextGroqKey && !nextGroqKey.startsWith('gsk_')) {
+            return jsonResponse({ status: 'Error', message: 'Format Groq API Key tidak valid (harus diawali gsk_).' }, 400, { 'Cache-Control': 'no-store' });
+        }
+
         const updatedTenant = {
             ...tenant,
             companyName: String(body.companyName || tenant.companyName || tenant.client_id).trim(),
             projectStartDate: String(body.projectStartDate || tenant.projectStartDate || '').trim(),
-            supportWhatsapp: String(body.supportWhatsapp || tenant.supportWhatsapp || '').trim()
+            supportWhatsapp: String(body.supportWhatsapp || tenant.supportWhatsapp || '').trim(),
+            groqApiKey: nextGroqKey
         };
         await env.KV_IAPPS.put(`tenant:${tenant.client_id}`, JSON.stringify(updatedTenant));
         await env.KV_IAPPS.delete(`cache:settings:${tenant.client_id}`);
