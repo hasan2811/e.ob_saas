@@ -1,3 +1,5 @@
+import { decryptSecret } from './crypto.js';
+
 export const SUPPORTED_AI_PROVIDERS = ['groq', 'gemini', 'openai'];
 
 export function inferAiProvider(rawProvider, apiKey) {
@@ -10,16 +12,17 @@ export function inferAiProvider(rawProvider, apiKey) {
     return 'groq';
 }
 
-export function resolveTenantAiConfig(tenant, serverGroqKey) {
-    const byoKey = String((tenant && (tenant.aiApiKey || tenant.groqApiKey)) || '').trim();
-    if (byoKey) {
+export async function resolveTenantAiConfig(tenant, env) {
+    const rawStored = String((tenant && (tenant.aiApiKey || tenant.groqApiKey)) || '').trim();
+    if (rawStored) {
+        const decrypted = await decryptSecret(rawStored, env);
         return {
-            provider: inferAiProvider(tenant && tenant.aiProvider, byoKey),
-            apiKey: byoKey,
+            provider: inferAiProvider(tenant && tenant.aiProvider, decrypted),
+            apiKey: decrypted,
             isByo: true
         };
     }
-    const fallbackKey = tenant && tenant.tier === 'free' ? '' : String(serverGroqKey || '').trim();
+    const fallbackKey = tenant && tenant.tier === 'free' ? '' : String((env && env.GROQ_API_KEY) || '').trim();
     return {
         provider: 'groq',
         apiKey: fallbackKey,

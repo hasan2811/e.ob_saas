@@ -3,6 +3,7 @@ import { googleFetch, updateSheetValues } from '../lib/googleClient.js';
 import { ensureSpreadsheetStructure } from '../lib/setupDatabase.js';
 import { checkRateLimit } from '../lib/rateLimit.js';
 import { inferAiProvider } from '../lib/aiClient.js';
+import { encryptSecret } from '../lib/crypto.js';
 
 function slugifyClientId(raw) {
     return String(raw || '')
@@ -406,8 +407,9 @@ export async function handleProvisionFreeGas(request, env) {
     }
 
     const displayTitle = projectName || clientId;
-    const aiApiKey = String(body.aiApiKey || body.groqApiKey || '').trim();
-    const aiProvider = inferAiProvider(body.aiProvider, aiApiKey);
+    const rawAiKey = String(body.aiApiKey || body.groqApiKey || '').trim();
+    const aiProvider = inferAiProvider(body.aiProvider, rawAiKey);
+    const encryptedAiKey = rawAiKey ? await encryptSecret(rawAiKey, env) : '';
 
     const tenantRecord = {
         client_id: clientId,
@@ -416,7 +418,7 @@ export async function handleProvisionFreeGas(request, env) {
         gasUrl,
         trackerGasUrl: trackerGasUrl || gasUrl,
         aiProvider,
-        aiApiKey,
+        aiApiKey: encryptedAiKey,
         active: true,
         tier: 'free',
         createdAt: new Date().toISOString()
@@ -424,10 +426,11 @@ export async function handleProvisionFreeGas(request, env) {
 
     await env.KV_IAPPS.put(`tenant:${clientId}`, JSON.stringify(tenantRecord));
 
+    const { aiApiKey: _omit, ...safeTenant } = tenantRecord;
     const origin = new URL(request.url).origin;
     return jsonResponse({
         status: 'Success',
-        tenant: tenantRecord,
+        tenant: safeTenant,
         appUrl: `${origin}/${encodeURIComponent(clientId)}`,
         trackerUrl: `${origin}/${encodeURIComponent(clientId)}/tracker`
     }, 200, { 'Cache-Control': 'no-store' });

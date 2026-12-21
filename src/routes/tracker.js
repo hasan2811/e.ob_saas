@@ -197,7 +197,7 @@ export async function handleTrackerAiAnalysis(request, env) {
         return jsonResponse({ ok: false, error }, status, { 'Cache-Control': 'no-store' });
     }
 
-    const aiCfg = resolveTenantAiConfig(tenant, env.GROQ_API_KEY);
+    const aiCfg = await resolveTenantAiConfig(tenant, env);
     if (!aiCfg.apiKey) {
         return jsonResponse({
             ok: false,

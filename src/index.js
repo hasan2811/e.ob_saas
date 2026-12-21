@@ -179,7 +179,7 @@ async function handleApiGateway(request, env, ctx) {
                 if (auth.error) {
                     return jsonResponse({ status: 'Error', message: auth.error }, auth.status, { 'Cache-Control': 'no-store' });
                 }
-                aiOverride = resolveTenantAiConfig(auth.tenant, env.GROQ_API_KEY);
+                aiOverride = await resolveTenantAiConfig(auth.tenant, env);
             }
             return await handleGroqAiAssist(parsedBody.data || parsedBody, env, aiOverride);
         }

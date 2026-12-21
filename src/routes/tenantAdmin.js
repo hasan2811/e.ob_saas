@@ -3,6 +3,7 @@ import { authenticateRequest } from '../lib/auth.js';
 import { getSheetValues, clearSheetRange, updateSheetValues } from '../lib/googleClient.js';
 import { getMasterSettingsForTenant } from '../lib/tenant.js';
 import { inferAiProvider } from '../lib/aiClient.js';
+import { encryptSecret } from '../lib/crypto.js';
 
 async function authenticateProjectAdmin(request, env) {
     const auth = await authenticateRequest(request, env);
@@ -141,10 +142,13 @@ export async function handleTenantAdminSaveSettings(request, env) {
         await updateSheetValues(env, tenant.spreadsheetId, `Master_Settings!A2:E${rows.length + 1}`, rows);
 
         const rawKey = body.aiApiKey !== undefined ? body.aiApiKey : body.groqApiKey;
-        const nextAiKey = rawKey !== undefined
-            ? String(rawKey || '').trim()
-            : String(tenant.aiApiKey || tenant.groqApiKey || '').trim();
-        const nextAiProvider = inferAiProvider(body.aiProvider || tenant.aiProvider, nextAiKey);
+        let nextAiKey = String(tenant.aiApiKey || tenant.groqApiKey || '').trim();
+        let nextAiProvider = inferAiProvider(body.aiProvider || tenant.aiProvider, nextAiKey);
+        if (rawKey !== undefined) {
+            const plainKey = String(rawKey || '').trim();
+            nextAiProvider = inferAiProvider(body.aiProvider || tenant.aiProvider, plainKey);
+            nextAiKey = plainKey ? await encryptSecret(plainKey, env) : '';
+        }
 
         const updatedTenant = {
             ...tenant,
@@ -157,7 +161,8 @@ export async function handleTenantAdminSaveSettings(request, env) {
         await env.KV_IAPPS.put(`tenant:${tenant.client_id}`, JSON.stringify(updatedTenant));
         await env.KV_IAPPS.delete(`cache:settings:${tenant.client_id}`);
 
-        return jsonResponse({ status: 'Success', tenant: updatedTenant }, 200, { 'Cache-Control': 'no-store' });
+        const { aiApiKey: _omit, groqApiKey: _omitLegacy, ...safeTenant } = updatedTenant;
+        return jsonResponse({ status: 'Success', tenant: safeTenant }, 200, { 'Cache-Control': 'no-store' });
     } catch (err) {
         return jsonResponse({ status: 'Error', message: 'Gagal menyimpan pengaturan: ' + (err.message || err) }, 502, { 'Cache-Control': 'no-store' });
     }
