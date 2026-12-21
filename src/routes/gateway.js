@@ -30,7 +30,17 @@ export async function handleGatewayGet(request, env, ctx) {
                 }
             }
             const gasResp = await fetch(targetUrl.toString(), { method: 'GET', redirect: 'follow' });
-            const text = await gasResp.text();
+            let text = await gasResp.text();
+            if (gasResp.ok && action === 'getSettings' && (tenant.projectStartDate || tenant.supportWhatsapp)) {
+                try {
+                    const parsed = JSON.parse(text);
+                    if (parsed && parsed.settings) {
+                        if (tenant.projectStartDate) parsed.settings.projectStartDate = tenant.projectStartDate;
+                        if (tenant.supportWhatsapp) parsed.settings.supportWhatsapp = tenant.supportWhatsapp;
+                        text = JSON.stringify(parsed);
+                    }
+                } catch { }
+            }
             return jsonResponse(text, gasResp.ok ? 200 : 502, {
                 'Cache-Control': 'private, no-store',
                 'X-Tenant-Id': tenant.client_id,

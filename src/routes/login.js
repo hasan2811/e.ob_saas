@@ -108,8 +108,14 @@ export async function handleLoginRequest(body, env, fallbackClientId = '') {
                     env.JWT_SECRET,
                     86400
                 );
+                const mergedSettings = gasData.settings ? {
+                    ...gasData.settings,
+                    ...(tenant.projectStartDate ? { projectStartDate: tenant.projectStartDate } : {}),
+                    ...(tenant.supportWhatsapp ? { supportWhatsapp: tenant.supportWhatsapp } : {})
+                } : gasData.settings;
                 return jsonResponse({
                     ...gasData,
+                    settings: mergedSettings,
                     token,
                     client_id: tenant.client_id,
                     user: { ...gasData.user, isAdmin }

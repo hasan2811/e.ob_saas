@@ -32,6 +32,7 @@ export async function handleTenantAdminOverview(request, env) {
                     client_id: tenant.client_id,
                     companyName: tenant.companyName || tenant.client_id,
                     gasUrl: tenant.gasUrl || '',
+                    projectStartDate: tenant.projectStartDate || '',
                     supportWhatsapp: tenant.supportWhatsapp || '',
                     aiProvider: tenant.aiProvider || 'groq',
                     hasAiApiKey: Boolean(tenant.aiApiKey || tenant.groqApiKey)
@@ -179,6 +180,7 @@ export async function handleTenantAdminSaveSettings(request, env) {
                 companyName: String(body.companyName || tenant.companyName || tenant.client_id).trim(),
                 gasUrl: nextGasUrl,
                 trackerGasUrl: nextGasUrl,
+                projectStartDate: body.projectStartDate !== undefined ? String(body.projectStartDate || '').trim() : (tenant.projectStartDate || ''),
                 supportWhatsapp: String(body.supportWhatsapp || tenant.supportWhatsapp || '').trim(),
                 aiProvider: nextAiProvider,
                 aiApiKey: nextAiKey
