@@ -24,6 +24,23 @@ export async function handleTenantAdminOverview(request, env) {
     }
 
     try {
+        if (tenant.mode === 'gas') {
+            return jsonResponse({
+                status: 'Success',
+                mode: 'gas',
+                tenant: {
+                    client_id: tenant.client_id,
+                    companyName: tenant.companyName || tenant.client_id,
+                    gasUrl: tenant.gasUrl || '',
+                    supportWhatsapp: tenant.supportWhatsapp || '',
+                    aiProvider: tenant.aiProvider || 'groq',
+                    hasAiApiKey: Boolean(tenant.aiApiKey || tenant.groqApiKey)
+                },
+                users: [],
+                settings: {}
+            }, 200, { 'Cache-Control': 'private, no-store' });
+        }
+
         const [userRows, settings] = await Promise.all([
             getSheetValues(env, tenant.spreadsheetId, 'user!A:D'),
             getMasterSettingsForTenant(env, tenant, true)
@@ -138,6 +155,39 @@ export async function handleTenantAdminSaveSettings(request, env) {
     }
 
     try {
+        if (tenant.mode === 'gas') {
+            const rawKey = body.aiApiKey !== undefined ? body.aiApiKey : body.groqApiKey;
+            let nextAiKey = String(tenant.aiApiKey || tenant.groqApiKey || '').trim();
+            let nextAiProvider = inferAiProvider(body.aiProvider || tenant.aiProvider, nextAiKey);
+            if (rawKey !== undefined) {
+                const plainKey = String(rawKey || '').trim();
+                nextAiProvider = inferAiProvider(body.aiProvider || tenant.aiProvider, plainKey);
+                nextAiKey = plainKey ? await encryptSecret(plainKey, env) : '';
+            }
+
+            let nextGasUrl = tenant.gasUrl || '';
+            if (body.gasUrl !== undefined) {
+                const candidate = String(body.gasUrl || '').trim();
+                if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/i.test(candidate)) {
+                    return jsonResponse({ status: 'Error', message: 'Format URL GAS tidak valid (.../exec).' }, 400, { 'Cache-Control': 'no-store' });
+                }
+                nextGasUrl = candidate;
+            }
+
+            const updatedGasTenant = {
+                ...tenant,
+                companyName: String(body.companyName || tenant.companyName || tenant.client_id).trim(),
+                gasUrl: nextGasUrl,
+                trackerGasUrl: nextGasUrl,
+                supportWhatsapp: String(body.supportWhatsapp || tenant.supportWhatsapp || '').trim(),
+                aiProvider: nextAiProvider,
+                aiApiKey: nextAiKey
+            };
+            await env.KV_IAPPS.put(`tenant:${tenant.client_id}`, JSON.stringify(updatedGasTenant));
+            const { aiApiKey: _omit, groqApiKey: _omitLegacy, ...safeGasTenant } = updatedGasTenant;
+            return jsonResponse({ status: 'Success', tenant: safeGasTenant }, 200, { 'Cache-Control': 'no-store' });
+        }
+
         await clearSheetRange(env, tenant.spreadsheetId, 'Master_Settings!A2:E');
         await updateSheetValues(env, tenant.spreadsheetId, `Master_Settings!A2:E${rows.length + 1}`, rows);
 

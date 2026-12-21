@@ -249,13 +249,13 @@
                 <h2 class="text-base font-bold text-slate-900 mb-1">Masuk Sebagai Project Admin</h2>
                 <p class="text-xs text-slate-500 mb-4">Gunakan Workspace ID dan Access Code user dengan jabatan mengandung kata <strong>Admin</strong>.</p>
                 <form onsubmit="submitAdminLogin(event)" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <input type="text" id="admClientId" required placeholder="Workspace ID (cth: demo)"
-                        class="px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    <input type="text" id="admClientId" required placeholder="Workspace ID (cth: libeobs)"
+                        class="min-h-[48px] px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
                     <input type="password" id="admAccessCode" required placeholder="Access Code Admin"
-                        class="px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        class="min-h-[48px] px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
                     <button type="submit" id="btnAdminLogin"
-                        class="py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition cursor-pointer">
-                        Masuk Admin
+                        class="min-h-[48px] py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold text-sm transition cursor-pointer flex items-center justify-center gap-2">
+                        <span>Masuk Admin</span>
                     </button>
                 </form>
             </div>
@@ -285,7 +285,7 @@
                 </div>
 
                 <!-- Users Manager -->
-                <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6">
+                <div id="usersManagerCard" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6">
                     <div class="flex items-center justify-between mb-4">
                         <div>
                             <h3 class="text-base font-bold text-slate-900">Daftar User Lapangan</h3>
@@ -309,13 +309,17 @@
                             <label class="block text-xs font-bold text-slate-600 mb-1">Nama Project</label>
                             <input type="text" id="setCompanyName" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm">
                         </div>
-                        <div>
+                        <div id="setStartDateCol">
                             <label class="block text-xs font-bold text-slate-600 mb-1">Project Start Date</label>
                             <input type="date" id="setStartDate" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm">
                         </div>
                         <div>
                             <label class="block text-xs font-bold text-slate-600 mb-1">WhatsApp Support</label>
                             <input type="text" id="setWhatsapp" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm">
+                        </div>
+                        <div id="gasUrlSettingRow" class="hidden sm:col-span-3">
+                            <label class="block text-xs font-bold text-slate-600 mb-1">URL Web App Google Apps Script (`/exec`)</label>
+                            <input type="url" id="setGasUrl" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-mono">
                         </div>
                         <div class="sm:col-span-3">
                             <div class="flex items-center justify-between mb-1">
@@ -333,7 +337,7 @@
                         </div>
                     </div>
 
-                    <div class="grid grid-cols-1 gap-5">
+                    <div id="proMasterSettingsBox" class="grid grid-cols-1 gap-5">
                         <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
                             <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Contractors</label>
                             <div class="flex gap-2 mb-3">
@@ -394,7 +398,7 @@
                 </div>
 
                 <!-- Audit & Integrity Dashboard (SHA-256 Chain) -->
-                <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-4">
+                <div id="auditIntegrityCard" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-4">
                     <div class="flex flex-wrap items-center justify-between gap-3">
                         <div>
                             <h3 class="text-base font-bold text-slate-900">Audit &amp; Integrity (SHA-256 Chain)</h3>
@@ -452,6 +456,7 @@
     <script>
         let adminToken = '';
         let adminClientId = '';
+        let adminMode = 'pro';
         let adminUsers = [];
         let adminSettingsLists = {
             contractors: [],
@@ -636,6 +641,7 @@
             const code = document.getElementById('admAccessCode').value.trim();
             const btn = document.getElementById('btnAdminLogin');
             btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> <span>Memverifikasi...</span>';
             try {
                 const resp = await fetch('/api/login', {
                     method: 'POST',
@@ -658,6 +664,7 @@
                 showAlert('Gagal login: ' + err.message, 'error');
             } finally {
                 btn.disabled = false;
+                btn.innerHTML = '<span>Masuk Admin</span>';
             }
         }
 
@@ -670,13 +677,24 @@
                 showAlert(res.message || 'Gagal memuat data admin.', 'error');
                 return;
             }
+            adminMode = res.mode === 'gas' ? 'gas' : 'pro';
+            const isGas = adminMode === 'gas';
+
             document.getElementById('adminLoginCard').classList.add('hidden');
             document.getElementById('adminDashboard').classList.remove('hidden');
             document.getElementById('dashTitle').textContent = res.tenant.companyName;
             document.getElementById('dashClientId').textContent = res.tenant.client_id;
             document.getElementById('dashOpenApp').href = `/${encodeURIComponent(res.tenant.client_id)}`;
             document.getElementById('dashOpenTracker').href = `/${encodeURIComponent(res.tenant.client_id)}/tracker`;
-            document.getElementById('dashOpenSheet').href = res.tenant.spreadsheetUrl;
+            document.getElementById('dashOpenSheet').classList.toggle('hidden', isGas);
+            if (!isGas) document.getElementById('dashOpenSheet').href = res.tenant.spreadsheetUrl;
+
+            document.getElementById('usersManagerCard').classList.toggle('hidden', isGas);
+            document.getElementById('proMasterSettingsBox').classList.toggle('hidden', isGas);
+            document.getElementById('auditIntegrityCard').classList.toggle('hidden', isGas);
+            document.getElementById('setStartDateCol').classList.toggle('hidden', isGas);
+            document.getElementById('gasUrlSettingRow').classList.toggle('hidden', !isGas);
+            if (isGas) document.getElementById('setGasUrl').value = res.tenant.gasUrl || '';
 
             adminUsers = res.users || [];
             renderUsers();
@@ -740,6 +758,7 @@
                 showAlert(res.status === 'Success' ? `Berhasil menyimpan ${res.count} user!` : (res.message || 'Gagal.'), res.status === 'Success' ? 'success' : 'error');
             } finally {
                 btn.disabled = false;
+                btn.innerHTML = '<span>Masuk Admin</span>';
             }
         }
 
@@ -819,6 +838,9 @@
                 findingTypes: adminSettingsLists.findingTypes,
                 severities
             };
+            if (adminMode === 'gas') {
+                settingsBody.gasUrl = document.getElementById('setGasUrl').value.trim();
+            }
             if (groqInputVal) settingsBody.aiApiKey = groqInputVal;
             try {
                 const resp = await fetch('/api/tenant-admin/settings', {
@@ -830,6 +852,7 @@
                 showAlert(res.status === 'Success' ? 'Pengaturan project tersimpan!' : (res.message || 'Gagal.'), res.status === 'Success' ? 'success' : 'error');
             } finally {
                 btn.disabled = false;
+                btn.innerHTML = '<span>Masuk Admin</span>';
             }
         }
 
@@ -898,6 +921,7 @@
                 }
             } finally {
                 btn.disabled = false;
+                btn.innerHTML = '<span>Masuk Admin</span>';
             }
         }
 
