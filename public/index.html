@@ -3567,7 +3567,14 @@
 
         function parseDriveImg(url) {
             if (!url) return '';
-            if (url.startsWith('data:image') || url.startsWith('/api/img')) return url;
+            if (url.startsWith('data:image')) return url;
+            if (url.startsWith('/api/img')) {
+                const tok = localStorage.getItem('hse_jwt_token') || '';
+                if (tok && !url.includes('token=')) {
+                    return `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(tok)}`;
+                }
+                return url;
+            }
             if (url.includes('thumbnail?id=')) return url;
             const match = url.match(/[?&]id=([a-zA-Z0-9_-]+)/) || url.match(/\/d\/([a-zA-Z0-9_-]+)/);
             return match ? `https://drive.google.com/thumbnail?id=${match[1]}&sz=w800` : url;

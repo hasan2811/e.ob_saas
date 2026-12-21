@@ -5,6 +5,7 @@
 
 import { jsonResponse, handleOptions } from './lib/http.js';
 import { getTenant } from './lib/tenant.js';
+import { authenticateRequest } from './lib/auth.js';
 import { ensureSpreadsheetStructure } from './lib/setupDatabase.js';
 import { handleLoginRequest } from './routes/login.js';
 import { handleGatewayGet } from './routes/gateway.js';
@@ -190,6 +191,12 @@ async function handleApiGateway(request, env, ctx) {
         } catch (e) { }
 
         if (parsedBody && parsedBody.action === 'aiAssist') {
+            if (!env.GAS_PRIMARY_URL) {
+                const auth = await authenticateRequest(request, env);
+                if (auth.error) {
+                    return jsonResponse({ status: 'Error', message: auth.error }, auth.status, { 'Cache-Control': 'no-store' });
+                }
+            }
             return await handleGroqAiAssist(parsedBody.data || parsedBody, env);
         }
 

@@ -1,6 +1,7 @@
 import { jsonResponse } from '../lib/http.js';
 import { googleFetch, updateSheetValues } from '../lib/googleClient.js';
 import { ensureSpreadsheetStructure } from '../lib/setupDatabase.js';
+import { checkRateLimit } from '../lib/rateLimit.js';
 
 function slugifyClientId(raw) {
     return String(raw || '')
@@ -181,6 +182,10 @@ export async function handleListInvites(request, env) {
  * Public lightweight check: GET /api/invites/check?code=...
  */
 export async function handleCheckInvite(request, env) {
+    const rl = await checkRateLimit(request, env, 'license_check', 15, 600);
+    if (!rl.allowed) {
+        return jsonResponse({ status: 'Error', valid: false, message: rl.message }, 429, { 'Cache-Control': 'no-store' });
+    }
     const url = new URL(request.url);
     const code = String(url.searchParams.get('code') || '').trim().toUpperCase();
     if (!code) {
@@ -226,6 +231,10 @@ export async function handleProvisionTenant(request, env) {
     let inviteRecord = null;
     const inviteCode = String(body.inviteCode || '').trim().toUpperCase();
     if (!isOwner) {
+        const rl = await checkRateLimit(request, env, 'provision_license', 10, 900);
+        if (!rl.allowed) {
+            return jsonResponse({ status: 'Error', message: rl.message }, 429, { 'Cache-Control': 'no-store' });
+        }
         if (!inviteCode) {
             return jsonResponse({ status: 'Error', message: 'Kode Aktivasi / Invite Code wajib diisi.' }, 401, { 'Cache-Control': 'no-store' });
         }
@@ -337,6 +346,10 @@ export async function handleProvisionTenant(request, env) {
  * No license key required; validates that the URL is a live GAS Web App endpoint.
  */
 export async function handleProvisionFreeGas(request, env) {
+    const rl = await checkRateLimit(request, env, 'provision_free', 5, 3600);
+    if (!rl.allowed) {
+        return jsonResponse({ status: 'Error', message: rl.message }, 429, { 'Cache-Control': 'no-store' });
+    }
     let body = {};
     try {
         body = JSON.parse((await request.text()) || '{}');

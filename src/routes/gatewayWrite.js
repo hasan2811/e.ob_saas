@@ -93,7 +93,7 @@ function buildColMap(headers) {
     return colMap;
 }
 
-async function handleNewReport(env, tenant, data) {
+async function handleNewReport(env, tenant, claims, data) {
     const dateObj = data.date ? new Date(data.date) : new Date();
     const validDate = isNaN(dateObj.getTime()) ? new Date() : dateObj;
     const obsId = `OBS_${formatYmd(validDate)}_${generateRandomCode(6)}`;
@@ -115,7 +115,10 @@ async function handleNewReport(env, tenant, data) {
     const headers = (headerRows[0] && headerRows[0].length > 0) ? headerRows[0] : OBSERVATION_HEADERS;
     const colMap = buildColMap(headers);
 
-    const reporterIdentity = `${data.reporterName || 'Unknown'} (${data.reporterJabatan || 'Staff'} - ${data.reporterCompany || 'Contractor'})`;
+    const reporterName = claims.name || data.reporterName || 'Unknown';
+    const reporterJabatan = claims.jabatan || data.reporterJabatan || 'Staff';
+    const reporterCompany = claims.company || data.reporterCompany || 'Contractor';
+    const reporterIdentity = `${reporterName} (${reporterJabatan} - ${reporterCompany})`;
     const isPositiveClosed = String(data.findingType || '').trim().toLowerCase().includes('positive');
     const initialStatus = isPositiveClosed ? 'Closed' : 'Open';
 
@@ -168,7 +171,7 @@ async function handleNewReport(env, tenant, data) {
     }, 200, { 'Cache-Control': 'no-store' });
 }
 
-async function handleEditReport(env, tenant, data) {
+async function handleEditReport(env, tenant, claims, data) {
     const allData = await getSheetValues(env, tenant.spreadsheetId, 'Data_Observations!A:Z');
     if (allData.length <= 1) {
         return jsonResponse({ status: 'Error', message: 'No data available' }, 404, { 'Cache-Control': 'no-store' });
@@ -177,7 +180,7 @@ async function handleEditReport(env, tenant, data) {
     const headers = allData[0];
     const colMap = buildColMap(headers);
     const targetId = String(data.observationId || '').trim();
-    const editedBy = String(data.editedBy || 'User').trim();
+    const editedBy = String(claims.name || data.editedBy || 'User').trim();
     const obsIdIdx = colMap['Observation_ID'];
 
     for (let i = 1; i < allData.length; i++) {
@@ -258,7 +261,7 @@ async function handleEditReport(env, tenant, data) {
     return jsonResponse({ status: 'Error', message: 'Observation ID not found' }, 404, { 'Cache-Control': 'no-store' });
 }
 
-async function handleUpdateReport(env, tenant, data) {
+async function handleUpdateReport(env, tenant, claims, data) {
     const allData = await getSheetValues(env, tenant.spreadsheetId, 'Data_Observations!A:Z');
     if (allData.length <= 1) {
         return jsonResponse({ status: 'Error', message: 'No data available' }, 404, { 'Cache-Control': 'no-store' });
@@ -279,7 +282,7 @@ async function handleUpdateReport(env, tenant, data) {
     }
 
     const targetId = String(data.observationId || '').trim();
-    const actionBy = String(data.actionBy || 'User').trim();
+    const actionBy = String(claims.name || data.actionBy || 'User').trim();
 
     for (let i = 1; i < allData.length; i++) {
         const row = allData[i] || [];
@@ -388,7 +391,7 @@ async function handleUpdateReport(env, tenant, data) {
     return jsonResponse({ status: 'Error', message: 'Observation ID not found' }, 404, { 'Cache-Control': 'no-store' });
 }
 
-async function handleSendReminder(env, tenant, data) {
+async function handleSendReminder(env, tenant, claims, data) {
     const allData = await getSheetValues(env, tenant.spreadsheetId, 'Data_Observations!A:Z');
     if (allData.length <= 1) {
         return jsonResponse({ status: 'Error', message: 'No data available' }, 404, { 'Cache-Control': 'no-store' });
@@ -406,7 +409,8 @@ async function handleSendReminder(env, tenant, data) {
 
         const rowValues = Array.from({ length: headers.length }, (_, idx) => row[idx] !== undefined ? row[idx] : '');
         const currentAction = String(rowValues[actionIdx] || '').trim();
-        const updatedActionText = `${currentAction}\n\n[UPDATE ${formatUpdateTimestamp()} by ${data.remindedBy || 'HSE'}]: Reminder sent to PIC for immediate follow-up.`.trim();
+        const actorName = claims.name || data.remindedBy || 'HSE';
+        const updatedActionText = `${currentAction}\n\n[UPDATE ${formatUpdateTimestamp()} by ${actorName}]: Reminder sent to PIC for immediate follow-up.`.trim();
         rowValues[actionIdx] = sanitizeSheetText(updatedActionText);
 
         const rowNum = i + 1;
@@ -414,7 +418,7 @@ async function handleSendReminder(env, tenant, data) {
         await appendAuditEvent(env, tenant, {
             obs_id: targetId,
             event_type: 'REMINDER_SENT',
-            actor_id: data.remindedBy || 'HSE',
+            actor_id: actorName,
             description: 'Reminder sent to PIC for immediate follow-up.'
         });
         await invalidateTenantFeedCache(env, tenant.client_id);
@@ -425,7 +429,7 @@ async function handleSendReminder(env, tenant, data) {
     return jsonResponse({ status: 'Error', message: 'Observation ID not found' }, 404, { 'Cache-Control': 'no-store' });
 }
 
-async function handleDeleteReport(env, tenant, data) {
+async function handleDeleteReport(env, tenant, claims, data) {
     const allData = await getSheetValues(env, tenant.spreadsheetId, 'Data_Observations!A:Z');
     if (allData.length <= 1) {
         return jsonResponse({ status: 'Error', message: 'No data available' }, 404, { 'Cache-Control': 'no-store' });
@@ -435,7 +439,7 @@ async function handleDeleteReport(env, tenant, data) {
     const obsIdIdx = colMap['Observation_ID'];
     const reporterIdx = colMap['Reported_By'];
     const targetId = String(data.observationId || '').trim();
-    const deletedBy = String(data.deletedBy || 'User').trim();
+    const deletedBy = String(claims.name || data.deletedBy || 'User').trim();
 
     for (let i = 1; i < allData.length; i++) {
         const row = allData[i] || [];
@@ -465,7 +469,7 @@ async function handleDeleteReport(env, tenant, data) {
  * Handles authenticated POST /api/gateway write actions.
  */
 export async function handleGatewayPost(request, parsedBody, env) {
-    const { tenant, error, status } = await authenticateRequest(request, env);
+    const { claims, tenant, error, status } = await authenticateRequest(request, env);
     if (error) {
         return jsonResponse({ status: 'Error', message: error }, status, { 'Cache-Control': 'no-store' });
     }
@@ -489,11 +493,11 @@ export async function handleGatewayPost(request, parsedBody, env) {
             });
         }
 
-        if (action === 'newReport') return await handleNewReport(env, tenant, reqData);
-        if (action === 'editReport') return await handleEditReport(env, tenant, reqData);
-        if (action === 'updateReport') return await handleUpdateReport(env, tenant, reqData);
-        if (action === 'sendReminder') return await handleSendReminder(env, tenant, reqData);
-        if (action === 'deleteReport') return await handleDeleteReport(env, tenant, reqData);
+        if (action === 'newReport') return await handleNewReport(env, tenant, claims, reqData);
+        if (action === 'editReport') return await handleEditReport(env, tenant, claims, reqData);
+        if (action === 'updateReport') return await handleUpdateReport(env, tenant, claims, reqData);
+        if (action === 'sendReminder') return await handleSendReminder(env, tenant, claims, reqData);
+        if (action === 'deleteReport') return await handleDeleteReport(env, tenant, claims, reqData);
 
         return jsonResponse({ status: 'Error', message: `Invalid POST action: ${action}` }, 400, { 'Cache-Control': 'no-store' });
     } catch (err) {

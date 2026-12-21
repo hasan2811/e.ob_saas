@@ -1,7 +1,8 @@
 import { fetchDriveImage } from '../lib/driveClient.js';
+import { verifyJwt } from '../lib/jwt.js';
 
 /**
- * Handles GET /api/img?id=<FILE_ID> as a caching, firewall-friendly proxy for private Drive photos.
+ * Handles GET /api/img?id=<FILE_ID>&token=<JWT> as an authenticated, caching proxy for private Drive photos.
  */
 export async function handleImageProxy(request, env, ctx) {
     const url = new URL(request.url);
@@ -9,6 +10,14 @@ export async function handleImageProxy(request, env, ctx) {
 
     if (!/^[A-Za-z0-9_-]{10,128}$/.test(fileId)) {
         return new Response('Invalid file ID', { status: 400 });
+    }
+
+    const authHeader = request.headers.get('Authorization') || '';
+    const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+    const token = bearerMatch ? bearerMatch[1] : String(url.searchParams.get('token') || '').trim();
+    const claims = await verifyJwt(token, env.JWT_SECRET);
+    if (!claims || !claims.client_id) {
+        return new Response('Unauthorized', { status: 401 });
     }
 
     const cache = typeof caches !== 'undefined' ? caches.default : null;
@@ -30,7 +39,7 @@ export async function handleImageProxy(request, env, ctx) {
             status: 200,
             headers: {
                 'Content-Type': contentType,
-                'Cache-Control': 'public, max-age=86400',
+                'Cache-Control': 'private, max-age=86400',
                 'Access-Control-Allow-Origin': '*'
             }
         });
