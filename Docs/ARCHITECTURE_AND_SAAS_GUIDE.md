@@ -63,7 +63,9 @@ Dokumen ini merangkum seluruh arsitektur, alur bisnis, struktur kode, endpoint A
 * [src/lib/auth.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/lib/auth.js) — Middleware `authenticateRequest()` (validasi Bearer JWT + `tenant.active`).
 * [src/lib/setupDatabase.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/lib/setupDatabase.js) — `ensureSpreadsheetStructure()` membuat 4 tab baku (`user`, `Master_Settings`, `Data_Observations`, `Audit_Ledger`).
 * [src/lib/feed.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/lib/feed.js) — Cache edge terisolasi per `client_id` + *summary projection*.
-* [src/lib/rateLimit.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/lib/rateLimit.js) — Rate limiter berbasis IP (`CF-Connecting-IP`) di KV untuk proteksi brute-force lisensi & spam pendaftaran gratis.
+* [src/lib/crypto.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/lib/crypto.js) — Enkripsi & dekripsi **AES-256-GCM** (`enc:v1:...`) untuk melindungi `aiApiKey` milik tenant di `KV_IAPPS`.
+* [src/lib/aiClient.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/lib/aiClient.js) — Klien AI terpadu multi-provider (**Google Gemini**, **Groq**, **OpenAI**) dengan dekripsi key otomatis.
+* [src/lib/rateLimit.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/lib/rateLimit.js) — Rate limiter berbasis IP (`CF-Connecting-IP`) di KV untuk proteksi brute-force lisensi, spam pendaftaran gratis, & `tracker-ai`.
 * [src/lib/auditLedger.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/lib/auditLedger.js) — Algoritma HMAC-SHA256 chain (`valueInputOption: "RAW"`), `verifyTenantAuditChain()`, dan `verifyDrivePhotoIntegrity()`.
 * [src/do/auditSequencer.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/do/auditSequencer.js) — Durable Object `TenantAuditSequencer` (antrean *single-threaded* per `client_id` untuk mencegah *race condition* / *forking*).
 * [src/routes/login.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/login.js) — `POST /api/login` (mendukung Mode Pro Sheets & Mode Gratis GAS + `isAdmin` claim).
@@ -72,7 +74,7 @@ Dokumen ini merangkum seluruh arsitektur, alur bisnis, struktur kode, endpoint A
 * [src/routes/img.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/img.js) — `GET /api/img?id=<FILE_ID>&token=<JWT>` (proxy gambar privat Drive terautentikasi JWT, cache 24 jam, lolos firewall Wi-Fi kantor).
 * [src/routes/provision.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/provision.js) — `POST /api/admin/invites` (batch 1–100 lisensi), `GET /api/admin/invites`, `GET /api/invites/check` (rate-limited), `POST /api/provision` (Pro, rate-limited), & `POST /api/provision-free` (Gratis BYO GAS, rate-limited).
 * [src/routes/tenantAdmin.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/tenantAdmin.js) — `GET /api/tenant-admin/overview`, `POST /api/tenant-admin/users`, `POST /api/tenant-admin/settings` (khusus JWT `isAdmin: true`).
-* [src/routes/tracker.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/tracker.js) — `GET /api/tracker` multi-tenant (`?client=<client_id>`, mendukung Mode Pro & adapter `?action=getFeed` Mode Gratis).
+* [src/routes/tracker.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/tracker.js) — `GET /api/tracker` multi-tenant (`?client=<client_id>`, mendukung Mode Pro & adapter `?action=getFeed` Mode Gratis) + `POST /api/tracker-ai` (Analisis Tren & Rekomendasi Eksekutif via Gemini/Groq/OpenAI).
 * [src/routes/audit.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/audit.js) — `GET /api/audit/verify`, `GET /api/audit/verify-photo`, `GET /api/audit/checkpoints`, & `runDailyAuditCheckpoints()`.
 * [src/routes/tenantPwa.js](file:///c:/Users/Rully/Documents/Rully%20Beriandi/e.Obs%20-%20SAAS/src/routes/tenantPwa.js) — Routing `/<client_id>` & `/<client_id>/manifest.webmanifest` dinamis per project.
 
@@ -134,3 +136,10 @@ Dokumen ini merangkum seluruh arsitektur, alur bisnis, struktur kode, endpoint A
   git commit -m "deskripsi perubahan"
   git push origin main
   ```
+
+---
+
+## 6. Catatan Skalabilitas Kuota Cloudflare (Mode Gratis)
+* **Cloudflare Free:** 100.000 Worker request/hari, 1.000 KV write/hari, Static Assets unlimited.
+* **Cloudflare Workers Paid (\$5/bulan):** 10 juta Worker request/bulan & 1 juta KV write/bulan.
+* **Optimasi jika trafik Mode Gratis membesar:** (1) Perpanjang interval polling di `public/tracker.html` dari `15s` ke `45–60s`, (2) Cache pembacaan `tenant:<client_id>` di Edge Cache, atau (3) Arahkan read/write Mode Gratis langsung ke URL GAS masing-masing dari browser (hanya `login` & `AI` yang melewati Worker).
